@@ -98,7 +98,7 @@ function StudentHome({ go, toast }) {
             const lvl = levels[c.key] || 0;
             return (
               <div className="comp-row" key={c.key}>
-                <div className="lbl"><span>{c.short}</span><span className="muted">{lvl > 0 ? `${LEVEL_NAMES[lvl-1].label} (${lvl}/5)` : "ยังไม่ประเมิน"}</span></div>
+                <div className="lbl"><span>{c.short} <a href="#" className="small" title="เพิ่มหลักฐานสำหรับสมรรถนะนี้" style={{marginLeft:6, fontWeight:500}} onClick={e=>{e.preventDefault(); go("upload", { competency: c.full });}}>+ หลักฐาน</a></span><span className="muted">{lvl > 0 ? `${LEVEL_NAMES[lvl-1].label} (${lvl}/5)` : "ยังไม่ประเมิน"}</span></div>
                 <ProgressBar value={lvl} max={5}/>
               </div>
             );
@@ -108,7 +108,7 @@ function StudentHome({ go, toast }) {
             const lvl = levels[c.key] || 0;
             return (
               <div className="comp-row" key={c.key}>
-                <div className="lbl"><span>{c.short}</span><span className="muted">{lvl > 0 ? `${LEVEL_NAMES[lvl-1].label} (${lvl}/5)` : "ยังไม่ประเมิน"}</span></div>
+                <div className="lbl"><span>{c.short} <a href="#" className="small" title="เพิ่มหลักฐานสำหรับสมรรถนะนี้" style={{marginLeft:6, fontWeight:500}} onClick={e=>{e.preventDefault(); go("upload", { competency: c.full });}}>+ หลักฐาน</a></span><span className="muted">{lvl > 0 ? `${LEVEL_NAMES[lvl-1].label} (${lvl}/5)` : "ยังไม่ประเมิน"}</span></div>
                 <ProgressBar value={lvl} max={5}/>
               </div>
             );
@@ -263,11 +263,15 @@ function mapEvidenceRow(r) {
   };
 }
 
-function StudentPortfolio({ toast }) {
+function StudentPortfolio({ toast, go }) {
   const backend = !!(window.PfEvidence && window.PF_SUPABASE_READY && window.pfCurrentUser);
   const [items, setItems] = React.useState(backend ? [] : PORTFOLIO);
   const [loading, setLoading] = React.useState(backend);
   const [stat, setStat] = React.useState("all");
+  const [view, setView] = React.useState(() => {
+    try { return localStorage.getItem("pf.portfolio.view") || "comp"; } catch (e) { return "comp"; }
+  });
+  const setViewMode = (v) => { setView(v); try { localStorage.setItem("pf.portfolio.view", v); } catch (e) {} };
   const [open, setOpen] = React.useState(null);
   const [confirmDel, setConfirmDel] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
@@ -303,6 +307,10 @@ function StudentPortfolio({ toast }) {
       <div className="row-between" style={{marginBottom:18}}>
         <h2 className="mb-0" style={{fontSize:22}}>แฟ้มสะสมผลงานของฉัน</h2>
         <div className="filterbar">
+          <div className="row gap-2">
+            <button className={"btn btn-sm " + (view === "comp" ? "btn-primary" : "btn-ghost")} onClick={()=>setViewMode("comp")}>ตามสมรรถนะ</button>
+            <button className={"btn btn-sm " + (view === "list" ? "btn-primary" : "btn-ghost")} onClick={()=>setViewMode("list")}>รายการทั้งหมด</button>
+          </div>
           <select className="select" value={stat} onChange={e=>setStat(e.target.value)}>
             <option value="all">ทุกสถานะ</option>
             <option>ผ่าน</option>
@@ -314,6 +322,8 @@ function StudentPortfolio({ toast }) {
 
       {loading ? (
         <div className="muted" style={{padding:20}}>กำลังโหลด…</div>
+      ) : view === "comp" ? (
+        <EvidenceByCompetency list={list} onOpen={setOpen} go={go}/>
       ) : list.length === 0 ? (
         <div className="card muted" style={{padding:24,textAlign:"center"}}>ยังไม่มีหลักฐานในแฟ้ม — ไปที่ "อัปโหลดหลักฐาน" เพื่อเพิ่มชิ้นแรก</div>
       ) : (
@@ -395,6 +405,57 @@ function StudentPortfolio({ toast }) {
           </div>
         </Modal>
       )}
+    </div>
+  );
+}
+
+/* ---------- แฟ้มผลงาน: มุมมองจัดกลุ่มตามสมรรถนะ ---------- */
+function EvidenceByCompetency({ list, onOpen, go }) {
+  const groups = [
+    { title: "สมรรถนะหลัก", comps: CORE_COMPETENCIES },
+    { title: "สมรรถนะเฉพาะวิชาเอก", comps: SPEC_COMPETENCIES },
+  ];
+  return (
+    <div style={{display:"flex", flexDirection:"column", gap:22}}>
+      {groups.map(g => (
+        <div key={g.title}>
+          <div className="muted small" style={{fontWeight:600, marginBottom:8}}>{g.title}</div>
+          <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(300px, 1fr))", gap:12}}>
+            {g.comps.map(c => {
+              const ev = list.filter(p => p.tags.some(t => t.l === c.full));
+              const done = ev.filter(p => p.status === EV_STATUS.approved).length;
+              return (
+                <div key={c.key} className="card" style={{padding:16, display:"flex", flexDirection:"column", gap:10}}>
+                  <div className="row-between" style={{alignItems:"flex-start", gap:8}}>
+                    <div>
+                      <div style={{fontWeight:600}}>{c.short}</div>
+                      <div className="muted small">
+                        {ev.length === 0 ? "ยังไม่มีหลักฐาน" : `${ev.length} ชิ้น • ผ่านแล้ว ${done}`}
+                      </div>
+                    </div>
+                    {go && (
+                      <button className="btn btn-soft btn-sm" style={{whiteSpace:"nowrap"}}
+                        onClick={()=>go("upload", { competency: c.full })}>+ เพิ่มหลักฐาน</button>
+                    )}
+                  </div>
+                  {ev.length > 0 && (
+                    <div style={{display:"flex", flexDirection:"column", gap:6}}>
+                      {ev.map(p => (
+                        <button key={p.id} type="button" onClick={()=>onOpen(p)}
+                          className="row-between"
+                          style={{textAlign:"left", padding:"8px 10px", background:"var(--bg-soft)", border:"none", borderRadius:8, cursor:"pointer", gap:8}}>
+                          <span style={{fontSize:13.5, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap"}}>{p.title}</span>
+                          <Pill kind={p.status.kind}>{p.status.label}</Pill>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -494,39 +555,28 @@ function StudentAssignments({ toast, go }) {
   );
 }
 
-function StudentUpload({ toast, go, assignment }) {
+function StudentUpload({ toast, go, assignment, preset }) {
+  const presetFull = preset && preset.competency;
+  const presetIsCore = presetFull && CORE_COMPETENCIES.some(c => c.full === presetFull);
   const [form, setForm] = React.useState({
     title: assignment ? assignment.title : "",
-    date: "", desc: "",
-    core: assignment ? (assignment.core_competencies||[]) : [],
-    spec: assignment ? (assignment.spec_competencies||[]) : [],
+    date: new Date().toISOString().slice(0, 10), desc: "",
+    core: assignment ? (assignment.core_competencies||[]) : (presetIsCore ? [presetFull] : []),
+    spec: assignment ? (assignment.spec_competencies||[]) : (presetFull && !presetIsCore ? [presetFull] : []),
     driveLinks: [],
-    teacherId: assignment ? (assignment.teacher_id||"") : "",
   });
   const [busy, setBusy] = React.useState(false);
-  const [teachers, setTeachers] = React.useState([]);
   const upd = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const toggle = (k, v) => setForm(f => {
     const set = new Set(f[k]); set.has(v) ? set.delete(v) : set.add(v);
     return { ...f, [k]: [...set] };
   });
 
-  // โหลดรายชื่ออาจารย์ตอนเปิดหน้า
-  React.useEffect(() => {
-    if (!window.PfUsers || !window.PF_SUPABASE_READY) return;
-    (async () => {
-      try {
-        const all = await window.PfUsers.list();
-        setTeachers((all || []).filter(u => u.role === "teacher"));
-      } catch (e) { /* ignore — fallback to empty list */ }
-    })();
-  }, []);
-
   const submit = async (e) => {
     e.preventDefault();
     if (!form.title || !form.date || !form.desc) { toast("กรุณากรอกข้อมูลให้ครบ"); return; }
+    if (form.core.length + form.spec.length === 0) { toast("กรุณาเลือกสมรรถนะอย่างน้อย 1 ข้อ"); return; }
     if (form.driveLinks.length === 0) { toast("กรุณาแนบลิงก์หลักฐานอย่างน้อย 1 ลิงก์"); return; }
-    if (teachers.length > 0 && !form.teacherId) { toast("กรุณาเลือกอาจารย์ผู้ประเมิน"); return; }
     const backend = window.PfEvidence && window.PF_SUPABASE_READY && window.pfCurrentUser;
     if (backend) {
       setBusy(true);
@@ -536,7 +586,8 @@ function StudentUpload({ toast, go, assignment }) {
           title: form.title, date: form.date, kind: null,
           core: form.core, spec: form.spec, reflection: form.desc,
           driveLinks: form.driveLinks.map(d => d.originalUrl || d),
-          assignedTeacherId: form.teacherId || null,
+          // ไม่ต้องเลือกอาจารย์ — อาจารย์ทุกคนเห็นและประเมินได้ (เก็บครูเจ้าของหัวข้อไว้อ้างอิงถ้าส่งตามหัวข้อ)
+          assignedTeacherId: assignment ? (assignment.teacher_id || null) : null,
           assignmentId: assignment ? assignment.id : null,
         });
         toast("ส่งหลักฐานเรียบร้อย • สถานะ: รอตรวจ");
@@ -557,6 +608,12 @@ function StudentUpload({ toast, go, assignment }) {
   return (
     <div className="page">
       <h2 style={{fontSize:22}}>อัปโหลดหลักฐานใหม่</h2>
+      {presetFull && (
+        <div className="card card-tight" style={{padding:"12px 16px",marginBottom:16,background:"var(--blue-1,#eff6ff)",borderLeft:"4px solid var(--primary)"}}>
+          <div className="small" style={{fontWeight:600}}>🎯 เพิ่มหลักฐานสำหรับ: {presetFull}</div>
+          <div className="muted small mt-1">เลือกสมรรถนะอื่นเพิ่มได้ ถ้าชิ้นงานนี้เกี่ยวข้องหลายด้าน</div>
+        </div>
+      )}
       {assignment && (
         <div className="card card-tight" style={{padding:"12px 16px",marginBottom:16,background:"var(--blue-1,#eff6ff)",borderLeft:"4px solid var(--primary)"}}>
           <div className="small" style={{fontWeight:600}}>📋 ส่งตามหัวข้อ: {assignment.title}</div>
@@ -609,24 +666,8 @@ function StudentUpload({ toast, go, assignment }) {
           <DriveLinkInput value={form.driveLinks} onChange={(v)=>upd("driveLinks", v)}/>
         </div>
 
-        <div className="field">
-          <label>ส่งให้อาจารย์ผู้ประเมิน *</label>
-          {teachers.length > 0 ? (
-            <select className="select" value={form.teacherId} onChange={e=>upd("teacherId", e.target.value)} required>
-              <option value="">— เลือกอาจารย์ —</option>
-              {teachers.map(t => (
-                <option key={t.id} value={t.id}>{t.name}{t.email ? ` (${t.email})` : ""}</option>
-              ))}
-            </select>
-          ) : (
-            <div className="muted small" style={{padding:8, background:"var(--bg-soft)", borderRadius:8}}>
-              ยังไม่มีอาจารย์ในระบบ — ติดต่อแอดมินให้สร้างบัญชีอาจารย์ก่อน
-            </div>
-          )}
-        </div>
-
         <div className="row-between mt-3">
-          <span className="muted small">หลักฐานจะปรากฏในรายการ "ต้องตรวจ" ของอาจารย์ที่เลือก</span>
+          <span className="muted small">อาจารย์ทุกคนจะเห็นหลักฐานนี้ และประเมินได้</span>
           <div className="row gap-3">
             <button type="button" className="btn btn-ghost" onClick={()=>go("home")}>ยกเลิก</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "กำลังส่ง…" : "ส่งหลักฐาน"}</button>

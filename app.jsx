@@ -189,10 +189,13 @@ function App() {
   const [role, setRole] = React.useState(null); // null | student | teacher | admin | parent
   const [page, setPage] = React.useState("home");
   const [uploadAssignment, setUploadAssignment] = React.useState(null);
+  const [uploadPreset, setUploadPreset] = React.useState(null); // { competency: full name } — เริ่มอัปโหลดจากสมรรถนะ
 
-  const goPage = (p, assignmentData) => {
-    if (p === "upload" && assignmentData) setUploadAssignment(assignmentData);
-    else if (p !== "upload") setUploadAssignment(null);
+  const goPage = (p, data) => {
+    if (p === "upload" && data && data.competency) { setUploadPreset(data); setUploadAssignment(null); }
+    else if (p === "upload" && data) { setUploadAssignment(data); setUploadPreset(null); }
+    else if (p === "upload") { setUploadAssignment(null); setUploadPreset(null); }
+    else { setUploadAssignment(null); setUploadPreset(null); }
     setPage(p);
   };
   const [toastMsg, ToastNode] = useToast();
@@ -254,8 +257,8 @@ function App() {
   if (role === "student") {
     if      (page === "home")       view = <StudentHome go={goPage} toast={toastMsg}/>;
     else if (page === "assignments") view = <StudentAssignments toast={toastMsg} go={goPage}/>;
-    else if (page === "portfolio")  view = <StudentPortfolio toast={toastMsg}/>;
-    else if (page === "upload")     view = <StudentUpload toast={toastMsg} go={goPage} assignment={uploadAssignment}/>;
+    else if (page === "portfolio")  view = <StudentPortfolio toast={toastMsg} go={goPage}/>;
+    else if (page === "upload")     view = <StudentUpload key={(uploadAssignment && uploadAssignment.id) || (uploadPreset && uploadPreset.competency) || "new"} toast={toastMsg} go={goPage} assignment={uploadAssignment} preset={uploadPreset}/>;
     else if (page === "rubrics")    view = <StudentRubrics/>;
     else if (page === "term-review") view = <StudentTermReview toast={toastMsg}/>;
     else if (page === "activities") view = <StudentActivities toast={toastMsg}/>;

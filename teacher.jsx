@@ -294,7 +294,7 @@ function TeacherReview({ toast }) {
     setLoading(true);
     try {
       const rows = await window.PfEvidence.listForReview();
-      // RLS กรองให้แล้ว: teacher เห็นเฉพาะที่ถูก assign / admin เห็นทั้งหมด
+      // อาจารย์/แอดมินทุกคนเห็นหลักฐานของนักเรียนทุกคน และใครประเมินก็ได้
       // เรากรองเฉพาะที่ยังไม่ approved/revise (= ยังต้องตรวจ)
       setList((rows || []).filter(r => r.status === "pending").map(mapRow));
     } catch (e) { toast("โหลดรายการตรวจไม่สำเร็จ: " + (e.message||e)); }
