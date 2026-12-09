@@ -3,6 +3,7 @@
 const ADMIN_NAV = [
   { key: "a-home",      label: "แดชบอร์ดระบบ" },
   { key: "a-users",     label: "จัดการผู้ใช้" },
+  { key: "a-students",  label: "ผลประเมินรายเทอม" },
   { key: "a-activities",label: "จัดการกิจกรรม" },
   { key: "a-internship", label: "จัดการฝึกงาน" },
   { key: "a-rubrics",   label: "จัดการรูบริก" },

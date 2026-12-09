@@ -692,13 +692,13 @@ function allCompsKeyByFull(full) {
   return c ? c.key : "";
 }
 
-function LevelPickerRow({ label, value, onChange }) {
+function LevelPickerRow({ label, value, onChange, disabled }) {
   return (
     <div className="row-between" style={{padding:"6px 0"}}>
       <span>{label}</span>
       <div className="row gap-2">
         {[1,2,3,4,5].map(v => (
-          <button key={v} type="button"
+          <button key={v} type="button" disabled={disabled}
             onClick={()=>onChange(v)}
             className="btn btn-sm"
             title={LEVEL_NAMES[v-1].label}

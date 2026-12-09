@@ -528,10 +528,25 @@ function TeacherStudents({ toast }) {
   const [teExistingIds, setTeExistingIds] = React.useState([]); // term_evaluation_evidence row ids ที่มีอยู่แล้ว
   const [teLoading, setTeLoading] = React.useState(false);
   const [teBusy, setTeBusy] = React.useState(false);
+  const [teExisting, setTeExisting] = React.useState(null);   // แถว term_evaluations ที่มีอยู่ (ถ้ามี)
+  const [termStatus, setTermStatus] = React.useState({});      // { student_id: row } ของเทอมที่แสดงในรายชื่อ
+  const me = window.pfCurrentUser || {};
+  const isAdmin = me.role === "admin";
+  const teLocked = !!(teExisting && teExisting.evaluator_id !== me.id && !isAdmin);
+
+  const loadTermStatus = React.useCallback(async (term) => {
+    if (!backend || !window.PfTermEvaluations?.listByTerm) return;
+    try {
+      const rows = await window.PfTermEvaluations.listByTerm(term);
+      const m = {}; (rows || []).forEach(r => { m[r.student_id] = r; });
+      setTermStatus(m);
+    } catch (e) { /* ignore */ }
+  }, [backend]);
+  React.useEffect(() => { loadTermStatus(teTerm); }, [teTerm, loadTermStatus]);
 
   const openTermEval = async (s) => {
     setTermEvalOf(s); setTeLoading(true);
-    setTeLevels({}); setTeComment(""); setTeEvidence([]); setTeAttached({}); setTeExistingIds([]);
+    setTeLevels({}); setTeComment(""); setTeEvidence([]); setTeAttached({}); setTeExistingIds([]); setTeExisting(null);
     await loadTermEval(s, teTerm);
   };
   const loadTermEval = async (s, term) => {
@@ -541,6 +556,7 @@ function TeacherStudents({ toast }) {
         window.PfTermEvaluations.get(s.id, term),
         window.PfEvidence.listMine(s.id),
       ]);
+      setTeExisting(existing || null);
       setTeLevels((existing && existing.levels) || {});
       setTeComment((existing && existing.comment) || "");
       setTeEvidence(evidence || []);
@@ -553,7 +569,7 @@ function TeacherStudents({ toast }) {
     finally { setTeLoading(false); }
   };
   const changeTeTerm = (t) => { setTeTerm(t); if (termEvalOf) loadTermEval(termEvalOf, t); };
-  const setTeLevel = (key, v) => setTeLevels(s => ({ ...s, [key]: v }));
+  const setTeLevel = (key, v) => { if (!teLocked) setTeLevels(s => ({ ...s, [key]: v })); };
   const toggleTeEvidence = (evidenceId, defaultComp) => {
     setTeAttached(s => {
       const next = { ...s };
@@ -567,9 +583,11 @@ function TeacherStudents({ toast }) {
   const saveTermEval = async () => {
     if (!termEvalOf) return;
     if (!teTerm.trim()) { toast("กรุณาระบุภาคเรียน"); return; }
+    if (teLocked) { toast("ผลประเมินนี้ถูกล็อก — อาจารย์ท่านอื่นประเมินไปแล้ว"); return; }
     setTeBusy(true);
     try {
       const row = await window.PfTermEvaluations.save({
+        id: teExisting ? teExisting.id : null,
         studentId: termEvalOf.id, evaluatorId: window.pfCurrentUser.id,
         term: teTerm.trim(), levels: teLevels, comment: teComment,
       });
@@ -579,7 +597,29 @@ function TeacherStudents({ toast }) {
       ));
       toast("บันทึกการประเมินภาพรวมเรียบร้อย");
       setTermEvalOf(null);
-    } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.message||e)); }
+      loadTermStatus(teTerm);
+    } catch (e) {
+      if (e.code === 'LOCKED') {
+        toast(e.message);
+        await loadTermEval(termEvalOf, teTerm);  // โหลดผลของอาจารย์ที่ประเมินก่อนมาแสดง
+        loadTermStatus(teTerm);
+      } else toast("บันทึกไม่สำเร็จ: " + (e.message||e));
+    }
+    finally { setTeBusy(false); }
+  };
+
+  // แอดมินปลดล็อก: ลบผลประเมินชุดนี้ เพื่อให้อาจารย์ประเมินใหม่ได้
+  const unlockTermEval = async () => {
+    if (!teExisting) return;
+    const who = (teExisting.evaluator && teExisting.evaluator.name) || "อาจารย์";
+    if (!window.confirm(`ปลดล็อกผลประเมินภาค ${teExisting.term} ของ ${termEvalOf.name} (ประเมินโดย ${who})?\nผลประเมินและหลักฐานที่แนบในชุดนี้จะถูกลบ และลบแล้วกู้คืนไม่ได้`)) return;
+    setTeBusy(true);
+    try {
+      await window.PfTermEvaluations.remove(teExisting.id);
+      toast("ปลดล็อกแล้ว — อาจารย์ท่านใดก็ประเมินใหม่ได้");
+      await loadTermEval(termEvalOf, teTerm);
+      loadTermStatus(teTerm);
+    } catch (e) { toast(e.message || String(e)); }
     finally { setTeBusy(false); }
   };
 
@@ -614,14 +654,15 @@ function TeacherStudents({ toast }) {
               <th>รหัส</th>
               <th>ชั้น</th>
               <th>อีเมล</th>
+              <th>ภาพรวมเทอม {teTerm}</th>
               <th className="text-right">การจัดการ</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="muted" style={{padding:20,textAlign:"center"}}>กำลังโหลด…</td></tr>
+              <tr><td colSpan={7} className="muted" style={{padding:20,textAlign:"center"}}>กำลังโหลด…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={6} className="muted" style={{padding:30,textAlign:"center"}}>ไม่พบนักเรียน</td></tr>
+              <tr><td colSpan={7} className="muted" style={{padding:30,textAlign:"center"}}>ไม่พบนักเรียน</td></tr>
             ) : filtered.map(s => (
               <tr key={s.id}>
                 <td><Avatar emoji="👤" size={32}/></td>
@@ -629,10 +670,25 @@ function TeacherStudents({ toast }) {
                 <td className="mono small">{s.student_code || "—"}</td>
                 <td>{s.grade || "—"}</td>
                 <td className="muted small">{s.email}</td>
+                <td>
+                  {termStatus[s.id] ? (
+                    <div>
+                      <Pill kind={termStatus[s.id].evaluator_id === me.id ? "green" : "gray"}>
+                        {termStatus[s.id].evaluator_id === me.id ? "✓ ประเมินแล้ว (โดยคุณ)" : "🔒 ประเมินแล้ว"}
+                      </Pill>
+                      {termStatus[s.id].evaluator_id !== me.id && (
+                        <div className="muted small" style={{marginTop:3}}>{(termStatus[s.id].evaluator && termStatus[s.id].evaluator.name) || "—"}</div>
+                      )}
+                    </div>
+                  ) : <span className="muted small">ยังไม่ประเมิน</span>}
+                </td>
                 <td className="text-right">
                   <div style={{display:"flex", flexDirection:"column", gap:8, alignItems:"flex-end"}}>
                     <button className="btn btn-ghost btn-sm" onClick={()=>openProfile(s)}>ดูภาพรวมสมรรถนะ</button>
-                    <button className="btn btn-primary btn-sm" onClick={()=>openTermEval(s)}>ประเมินภาพรวมรายเทอม</button>
+                    <button className={"btn btn-sm " + (termStatus[s.id] && termStatus[s.id].evaluator_id !== me.id && !isAdmin ? "btn-ghost" : "btn-primary")} onClick={()=>openTermEval(s)}>
+                      {termStatus[s.id] && termStatus[s.id].evaluator_id !== me.id && !isAdmin ? "ดูผลประเมินรายเทอม"
+                        : termStatus[s.id] ? "แก้ไขผลประเมินรายเทอม" : "ประเมินภาพรวมรายเทอม"}
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -766,10 +822,15 @@ function TeacherStudents({ toast }) {
       {termEvalOf && (
         <Modal title={`ประเมินภาพรวมรายเทอม: ${termEvalOf.name}`} onClose={()=>setTermEvalOf(null)} width={820}
           footer={<>
-            <button className="btn btn-ghost" onClick={()=>setTermEvalOf(null)}>ยกเลิก</button>
-            <button className="btn btn-primary" onClick={saveTermEval} disabled={teBusy || teLoading}>
-              {teBusy ? "กำลังบันทึก…" : "บันทึกการประเมิน"}
-            </button>
+            {isAdmin && teExisting && (
+              <button className="btn btn-ghost" style={{marginRight:"auto", color:"#dc2626"}} onClick={unlockTermEval} disabled={teBusy}>🔓 ปลดล็อก (ลบผลประเมินนี้)</button>
+            )}
+            <button className="btn btn-ghost" onClick={()=>setTermEvalOf(null)}>{teLocked ? "ปิด" : "ยกเลิก"}</button>
+            {!teLocked && (
+              <button className="btn btn-primary" onClick={saveTermEval} disabled={teBusy || teLoading}>
+                {teBusy ? "กำลังบันทึก…" : teExisting ? "บันทึกการแก้ไข" : "บันทึกการประเมิน"}
+              </button>
+            )}
           </>}>
           <div className="field" style={{maxWidth:200}}>
             <label>ภาคเรียน</label>
@@ -780,21 +841,32 @@ function TeacherStudents({ toast }) {
             <div className="muted" style={{padding:30,textAlign:"center"}}>กำลังโหลด…</div>
           ) : (
           <>
+            {teExisting && (
+              <div className="tip-box" style={{marginTop:12, background: teLocked ? "#f1f5f9" : undefined}}>
+                <div className="h">{teLocked ? "🔒 ผลประเมินถูกล็อก" : "✓ มีผลประเมินของภาคเรียนนี้แล้ว"}</div>
+                <div>
+                  ประเมินโดย <b>{(teExisting.evaluator && teExisting.evaluator.name) || "—"}</b>
+                  {teExisting.updated_at ? ` • ${new Date(teExisting.updated_at).toLocaleString("th-TH")}` : ""}
+                  {teLocked ? " — ดูได้อย่างเดียว หากต้องการเปลี่ยนผู้ประเมิน ติดต่อผู้ดูแลระบบให้ปลดล็อก"
+                    : isAdmin && teExisting.evaluator_id !== me.id ? " — คุณแก้ไขได้ในฐานะผู้ดูแลระบบ" : " — คุณแก้ไขได้"}
+                </div>
+              </div>
+            )}
             <div className="divider-h"></div>
             <div style={{fontWeight:600, marginBottom:8}}>ระดับสมรรถนะภาพรวมทั้งเทอม (1–5)</div>
             <div className="muted small" style={{marginBottom:6}}>สมรรถนะหลัก</div>
             {CORE_COMPETENCIES.map(c => (
-              <LevelPickerRow key={c.key} label={c.short} value={teLevels[c.key] || 0} onChange={v=>setTeLevel(c.key, v)}/>
+              <LevelPickerRow key={c.key} label={c.short} value={teLevels[c.key] || 0} onChange={v=>setTeLevel(c.key, v)} disabled={teLocked}/>
             ))}
             <div className="muted small mt-3" style={{marginBottom:6}}>สมรรถนะเฉพาะวิชาเอก</div>
             {SPEC_COMPETENCIES.map(c => (
-              <LevelPickerRow key={c.key} label={c.short} value={teLevels[c.key] || 0} onChange={v=>setTeLevel(c.key, v)}/>
+              <LevelPickerRow key={c.key} label={c.short} value={teLevels[c.key] || 0} onChange={v=>setTeLevel(c.key, v)} disabled={teLocked}/>
             ))}
 
             <div className="field mt-3">
               <label>ความเห็นภาพรวม</label>
               <textarea className="textarea" placeholder="สรุปพัฒนาการของนักเรียนตลอดภาคเรียนนี้"
-                value={teComment} onChange={e=>setTeComment(e.target.value)}/>
+                value={teComment} onChange={e=>setTeComment(e.target.value)} readOnly={teLocked}/>
             </div>
 
             <div className="divider-h"></div>
@@ -813,7 +885,7 @@ function TeacherStudents({ toast }) {
                   return (
                     <div key={ev.id} className="row-between" style={{padding:"8px 12px", background:"var(--bg-soft)", borderRadius:8, alignItems:"flex-start"}}>
                       <label className="row gap-2" style={{alignItems:"flex-start", cursor:"pointer"}}>
-                        <input type="checkbox" checked={checked} onChange={()=>toggleTeEvidence(ev.id, defaultComp)} style={{marginTop:4}}/>
+                        <input type="checkbox" checked={checked} disabled={teLocked} onChange={()=>toggleTeEvidence(ev.id, defaultComp)} style={{marginTop:4}}/>
                         <div>
                           <div style={{fontWeight:600, fontSize:13.5}}>{ev.title}</div>
                           <div className="muted small">{ev.kind || ""}{ev.date ? " • " + ev.date : ""}</div>
@@ -823,7 +895,7 @@ function TeacherStudents({ toast }) {
                         </div>
                       </label>
                       {checked && (
-                        <select className="select" style={{width:220}}
+                        <select className="select" style={{width:220}} disabled={teLocked}
                           value={teAttached[ev.id] || ""}
                           onChange={e=>setTeEvidenceComp(ev.id, e.target.value)}>
                           <option value="">— อ้างอิงทั่วไป —</option>

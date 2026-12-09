@@ -286,6 +286,7 @@ function App() {
   } else {
     if      (page === "a-home")       view = <AdminHome go={setPage}/>;
     else if (page === "a-users")      view = <AdminUsers toast={toastMsg}/>;
+    else if (page === "a-students")   view = <TeacherStudents toast={toastMsg}/>;
     else if (page === "a-activities") view = <AdminActivities toast={toastMsg}/>;
     else if (page === "a-internship") view = <AdminInternship toast={toastMsg}/>;
     else if (page === "a-rubrics")    view = <AdminRubrics toast={toastMsg}/>;

@@ -240,18 +240,45 @@ const PfTermEvaluations = {
     if (error) throw error;
     return data;
   },
-  async save({ studentId, evaluatorId, term, levels, comment }) {
+  // ผลประเมินรายเทอมของนักเรียนทุกคนในเทอมนี้ (ใช้แสดงป้าย "ประเมินแล้ว" ในรายชื่อนักเรียน)
+  async listByTerm(term) {
     if (!_pf()) return null;
     const { data, error } = await _pf()
       .from('term_evaluations')
-      .upsert({
-        student_id: studentId, evaluator_id: evaluatorId, term,
-        levels: levels || {}, comment: comment || null,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'student_id,term' })
-      .select().single();
+      .select('id, student_id, evaluator_id, updated_at, evaluator:evaluator_id(id,name)')
+      .eq('term', term);
     if (error) throw error;
-    return data;
+    return data || [];
+  },
+  // ล็อก: นักเรียน 1 คน/เทอม มีผลประเมินจากอาจารย์ได้ 1 ชุด
+  //  - ไม่มี id → สร้างใหม่ (ถ้ามีคนประเมินไปแล้ว → error LOCKED, ไม่เขียนทับ)
+  //  - มี id   → แก้ไขชุดเดิม (RLS ยอมเฉพาะเจ้าของ/แอดมิน, ไม่เปลี่ยน evaluator_id)
+  async save({ id, studentId, evaluatorId, term, levels, comment }) {
+    if (!_pf()) return null;
+    const fields = { levels: levels || {}, comment: comment || null, updated_at: new Date().toISOString() };
+    const q = id
+      ? _pf().from('term_evaluations').update(fields).eq('id', id).select()
+      : _pf().from('term_evaluations').insert({ ...fields, student_id: studentId, evaluator_id: evaluatorId, term }).select();
+    const { data, error } = await q;
+    if (error) {
+      if (String(error.code) === '23505') {
+        const e = new Error("มีอาจารย์ประเมินนักเรียนคนนี้ในภาคเรียนนี้ไปแล้ว — ผลประเมินถูกล็อก");
+        e.code = 'LOCKED'; throw e;
+      }
+      throw error;
+    }
+    if (!data || !data.length) {
+      const e = new Error("ไม่มีสิทธิ์แก้ไข — ผลประเมินนี้เป็นของอาจารย์ท่านอื่น");
+      e.code = 'LOCKED'; throw e;
+    }
+    return data[0];
+  },
+  // แอดมินปลดล็อก = ลบผลประเมินชุดนี้ (หลักฐานที่แนบจะถูกถอดตาม — CASCADE)
+  async remove(id) {
+    if (!_pf()) return null;
+    const { data, error } = await _pf().from('term_evaluations').delete().eq('id', id).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error("ปลดล็อกไม่สำเร็จ — ไม่มีสิทธิ์");
   },
   async attachEvidence(termEvaluationId, evidenceId, competencyKey) {
     if (!_pf()) return null;
