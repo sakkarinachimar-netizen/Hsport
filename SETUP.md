@@ -14,7 +14,7 @@ Supabase Dashboard → project `kmkbzdpwcsqwghkxxpst` → **SQL Editor**
 - **เคยรัน schema.sql แล้ว (มีข้อมูล/ผู้ใช้อยู่):** อย่ารัน schema.sql ซ้ำ (มันลบข้อมูล)
   ให้รัน `db-roles.sql` แทน — เพิ่ม trigger + เติมโปรไฟล์ให้ user เดิม โดยไม่ลบอะไร
 
-**บทบาท (users.role):** `student` = นักเรียน · `teacher` = อาจารย์ที่ปรึกษา/ผู้ประเมิน · `admin` = ผู้ดูแลระบบ
+**บทบาท (users.role):** `student` = นักเรียน · `teacher` = อาจารย์ที่ปรึกษา/ผู้ประเมิน · `admin` = ผู้ดูแลระบบ · `parent` = ผู้ปกครอง (ต้องรัน `migrations/20261209_add_parent_role.sql` ก่อน — ผูกกับนักเรียนผ่านตาราง `parent_students`)
 
 ### 2. สร้างผู้ใช้ + กำหนดบทบาท
 มี trigger แล้ว → แค่สร้าง user ใน Auth ระบบจะสร้างโปรไฟล์ให้อัตโนมัติ (role เริ่มต้น = student)

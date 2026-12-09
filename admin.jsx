@@ -129,22 +129,25 @@ function Donut({ slices }) {
 }
 
 /* ---------- Users ---------- */
-const ROLE_LABELS = { student:"นักเรียน", teacher:"อาจารย์", admin:"ผู้ดูแลระบบ" };
-const ROLE_FROM_TH = { "นักเรียน":"student", "อาจารย์":"teacher", "ผู้ดูแลระบบ":"admin" };
+const ROLE_LABELS = { student:"นักเรียน", teacher:"อาจารย์", admin:"ผู้ดูแลระบบ", parent:"ผู้ปกครอง" };
+const ROLE_FROM_TH = { "นักเรียน":"student", "อาจารย์":"teacher", "ผู้ดูแลระบบ":"admin", "ผู้ปกครอง":"parent" };
+const PARENT_RELATIONS = ["บิดา", "มารดา", "ผู้ปกครอง"];
 
 // แปลงค่า role จาก CSV (รับทั้งไทย/อังกฤษ) → key มาตรฐาน
 function normalizeRole(v) {
   const s = (v || "").trim().toLowerCase();
   if (["teacher","อาจารย์","อาจารย์ที่ปรึกษา","ครู"].includes(s) || s === "teacher") return "teacher";
   if (["admin","ผู้ดูแลระบบ","แอดมิน"].includes(s)) return "admin";
+  if (["parent","ผู้ปกครอง","บิดา","มารดา"].includes(s)) return "parent";
   return "student";
 }
 
 // CSV template สำหรับนำเข้าผู้ใช้
 const USER_CSV_TEMPLATE =
-  "email,password,name,role,student_code,grade\n" +
-  "student1@pdshs.ac.th,Pdshs12345,สมหญิง เรียนดี,student,65001250,ม.5/2\n" +
-  "teacher1@pdshs.ac.th,Pdshs12345,อ. สมชาย ใจดี,teacher,,\n";
+  "email,password,name,role,student_code,grade,parent_of,relation\n" +
+  "student1@pdshs.ac.th,Pdshs12345,สมหญิง เรียนดี,student,65001250,ม.5/2,,\n" +
+  "teacher1@pdshs.ac.th,Pdshs12345,อ. สมชาย ใจดี,teacher,,,,\n" +
+  "parent1@gmail.com,Pdshs12345,นายสมศักดิ์ เรียนดี,parent,,,65001250,บิดา\n";
 
 // parser รองรับ field ที่มีเครื่องหมายคำพูด/คอมมา
 function parseCSV(text) {
@@ -179,7 +182,11 @@ function AdminUsers({ toast }) {
   const [busy, setBusy] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
   const fileRef = React.useRef(null);
-  const [form, setForm] = React.useState({ email:"", password:"", name:"", role:"student", studentCode:"", grade:"" });
+  const EMPTY_FORM = { email:"", password:"", name:"", role:"student", studentCode:"", grade:"", parentOf:"", relation:"ผู้ปกครอง" };
+  const [form, setForm] = React.useState(EMPTY_FORM);
+  const [links, setLinks] = React.useState([]);        // parent_students ทั้งหมด
+  const [openKids, setOpenKids] = React.useState(null); // ผู้ปกครองที่กำลังจัดการลิงก์บุตรหลาน
+  const [kidForm, setKidForm] = React.useState({ studentId:"", relation:"ผู้ปกครอง" });
   const [openEdit, setOpenEdit] = React.useState(null);
   const [editForm, setEditForm] = React.useState({ name:"", code:"", grade:"" });
   const [confirmDel, setConfirmDel] = React.useState(null);
@@ -196,6 +203,8 @@ function AdminUsers({ toast }) {
     try {
       const rows = await window.PfUsers.list();
       setUsers(norm(rows || [], true));
+      try { setLinks((await window.PfParents?.listAll?.()) || []); }
+      catch (e) { setLinks([]); /* ยังไม่ได้รัน migration ผู้ปกครอง */ }
     } catch (e) { toast("โหลดรายชื่อผู้ใช้ไม่สำเร็จ: " + (e.message||e)); }
     finally { setLoading(false); }
   }, [backend, norm, toast]);
@@ -226,9 +235,10 @@ function AdminUsers({ toast }) {
       await window.PfUsers.createUser({
         email:form.email.trim(), password:form.password, name:form.name,
         role:form.role, studentCode:form.studentCode, grade:form.grade,
+        parentOf:form.parentOf.trim(), relation:form.relation,
       });
       setOpenNew(false);
-      setForm({ email:"", password:"", name:"", role:"student", studentCode:"", grade:"" });
+      setForm(EMPTY_FORM);
       toast("สร้างบัญชีผู้ใช้เรียบร้อย");
       await load();
     } catch (e2) {
@@ -269,6 +279,29 @@ function AdminUsers({ toast }) {
     finally { setBusy(false); }
   };
 
+  const linksOf = (parentId) => links.filter(l => l.parent_id === parentId);
+  const studentsList = users.filter(u => u.role === "student");
+  const addKid = async () => {
+    if (!kidForm.studentId) { toast("เลือกนักเรียนก่อน"); return; }
+    setBusy(true);
+    try {
+      await window.PfParents.link(openKids.id, kidForm.studentId, kidForm.relation);
+      setLinks((await window.PfParents.listAll()) || []);
+      setKidForm(f => ({ ...f, studentId:"" }));
+      toast("ผูกบุตรหลานเรียบร้อย");
+    } catch (e) { toast("ผูกไม่สำเร็จ: " + (e.message || e)); }
+    finally { setBusy(false); }
+  };
+  const removeKid = async (linkId) => {
+    setBusy(true);
+    try {
+      await window.PfParents.unlink(linkId);
+      setLinks((await window.PfParents.listAll()) || []);
+      toast("ยกเลิกการผูกแล้ว");
+    } catch (e) { toast("ยกเลิกไม่สำเร็จ: " + (e.message || e)); }
+    finally { setBusy(false); }
+  };
+
   const downloadTemplate = () => {
     // ﻿ (BOM) ให้ Excel เปิดภาษาไทยถูกต้อง
     const blob = new Blob(["﻿" + USER_CSV_TEMPLATE], { type: "text/csv;charset=utf-8;" });
@@ -290,7 +323,8 @@ function AdminUsers({ toast }) {
     const header = rows[0].map(h => h.toLowerCase());
     const ci = (name) => header.indexOf(name);
     const iEmail = ci("email"), iPass = ci("password"), iName = ci("name"),
-          iRole = ci("role"), iCode = ci("student_code"), iGrade = ci("grade");
+          iRole = ci("role"), iCode = ci("student_code"), iGrade = ci("grade"),
+          iParentOf = ci("parent_of"), iRelation = ci("relation");
     if (iEmail < 0 || iName < 0) { toast("หัวคอลัมน์ต้องมีอย่างน้อย email และ name"); return; }
 
     setImporting(true);
@@ -307,6 +341,8 @@ function AdminUsers({ toast }) {
           role: normalizeRole(iRole >= 0 ? row[iRole] : "student"),
           studentCode: iCode >= 0 ? row[iCode] : "",
           grade: iGrade >= 0 ? row[iGrade] : "",
+          parentOf: iParentOf >= 0 ? row[iParentOf] : "",
+          relation: iRelation >= 0 ? row[iRelation] : "",
         });
         ok++;
       } catch (err) {
@@ -325,7 +361,7 @@ function AdminUsers({ toast }) {
         <div>
           <h2 className="mb-0" style={{fontSize:22}}>จัดการผู้ใช้</h2>
           <div className="muted small">
-            {backend ? `เพิ่มผู้ใช้และกำหนดบทบาท นักเรียน/อาจารย์/ผู้ดูแลระบบ (${users.length} บัญชี)`
+            {backend ? `เพิ่มผู้ใช้และกำหนดบทบาท นักเรียน/อาจารย์/ผู้ปกครอง/ผู้ดูแลระบบ (${users.length} บัญชี)`
                      : "โหมดสาธิต — เชื่อมฐานข้อมูลเพื่อจัดการผู้ใช้จริง"}
           </div>
         </div>
@@ -333,7 +369,7 @@ function AdminUsers({ toast }) {
           <input className="input" placeholder="ค้นหาด้วยชื่อ/อีเมล/รหัส" value={q} onChange={e=>setQ(e.target.value)}/>
           <select className="select" value={role} onChange={e=>setRole(e.target.value)}>
             <option value="all">ทุกบทบาท</option>
-            <option value="student">นักเรียน</option><option value="teacher">อาจารย์</option><option value="admin">ผู้ดูแลระบบ</option>
+            <option value="student">นักเรียน</option><option value="teacher">อาจารย์</option><option value="parent">ผู้ปกครอง</option><option value="admin">ผู้ดูแลระบบ</option>
           </select>
           <button className="btn btn-ghost btn-sm" onClick={downloadTemplate} title="ดาวน์โหลดไฟล์ตัวอย่าง CSV">⬇ Template</button>
           <button className="btn btn-ghost btn-sm" onClick={()=>fileRef.current && fileRef.current.click()} disabled={!backend || importing}>
@@ -359,18 +395,26 @@ function AdminUsers({ toast }) {
                 <td className="mono">{u.code || "—"}</td>
                 <td><b>{u.name}</b></td>
                 <td className="muted">{u.email}</td>
-                <td>{u.grade || "—"}</td>
+                <td>{u.role === "parent"
+                  ? (linksOf(u.id).length
+                      ? linksOf(u.id).map(l => (l.student && l.student.name) || "—").join(", ")
+                      : <span className="muted">ยังไม่ผูกบุตรหลาน</span>)
+                  : (u.grade || "—")}</td>
                 <td>
                   <select className="select" value={u.role} disabled={!backend || isMe}
                     title={isMe ? "เปลี่ยน role ของตัวเองไม่ได้" : ""}
                     onChange={e=>changeRole(u.id, e.target.value)} style={{minWidth:130}}>
                     <option value="student">นักเรียน</option>
                     <option value="teacher">อาจารย์</option>
+                    <option value="parent">ผู้ปกครอง</option>
                     <option value="admin">ผู้ดูแลระบบ</option>
                   </select>
                 </td>
                 <td className="text-right">
                   <div className="row gap-2" style={{justifyContent:"flex-end"}}>
+                    {u.role === "parent" && (
+                      <button className="btn btn-ghost btn-sm" onClick={()=>{ setKidForm({ studentId:"", relation:"ผู้ปกครอง" }); setOpenKids(u); }} disabled={!backend}>บุตรหลาน</button>
+                    )}
                     <button className="btn btn-ghost btn-sm" onClick={()=>startEdit(u)} disabled={!backend}>แก้ไข</button>
                     <button className="btn btn-ghost btn-sm" onClick={()=>setConfirmDel(u)}
                       disabled={!backend || isMe} title={isMe ? "ลบตัวเองไม่ได้" : ""}
@@ -398,11 +442,23 @@ function AdminUsers({ toast }) {
           <div className="row gap-4">
             <div className="field" style={{flex:1}}><label>บทบาท</label>
               <select className="select" value={form.role} onChange={e=>setForm(f=>({...f, role:e.target.value}))}>
-                <option value="student">นักเรียน</option><option value="teacher">อาจารย์</option><option value="admin">ผู้ดูแลระบบ</option>
+                <option value="student">นักเรียน</option><option value="teacher">อาจารย์</option><option value="parent">ผู้ปกครอง</option><option value="admin">ผู้ดูแลระบบ</option>
               </select></div>
+            {form.role === "parent" ? (
+              <div className="field" style={{flex:1}}><label>ความสัมพันธ์</label>
+                <select className="select" value={form.relation} onChange={e=>setForm(f=>({...f, relation:e.target.value}))}>
+                  {PARENT_RELATIONS.map(r => <option key={r} value={r}>{r}</option>)}
+                </select></div>
+            ) : (
             <div className="field" style={{flex:1}}><label>{form.role==="student"?"ชั้น":"สังกัด"}</label>
               <input className="input" value={form.grade} onChange={e=>setForm(f=>({...f, grade:e.target.value}))} placeholder={form.role==="student"?"เช่น ม.5/2":"—"}/></div>
+            )}
           </div>
+          {form.role==="parent" && (
+            <div className="field"><label>รหัสนักเรียนของบุตรหลาน</label>
+              <input className="input mono" value={form.parentOf} onChange={e=>setForm(f=>({...f, parentOf:e.target.value}))} placeholder="เช่น 65001234 (หลายคนคั่นด้วย ,)"/>
+              <div className="muted small" style={{marginTop:4}}>นักเรียนต้องมีบัญชีในระบบแล้ว — ผูกเพิ่ม/แก้ได้ภายหลังจากปุ่ม "บุตรหลาน"</div></div>
+          )}
           {form.role==="student" && (
             <div className="field"><label>รหัสนักเรียน</label>
               <input className="input mono" value={form.studentCode} onChange={e=>setForm(f=>({...f, studentCode:e.target.value}))} placeholder="เช่น 65001234"/></div>
@@ -426,6 +482,42 @@ function AdminUsers({ toast }) {
               <input className="input" value={editForm.grade} onChange={e=>setEditForm(f=>({...f, grade:e.target.value}))} placeholder="เช่น ม.5/2"/></div>
           </div>
           <div className="muted small">เปลี่ยน <b>บทบาท</b> ทำได้ตรงๆ จาก dropdown ในตาราง — เปลี่ยน <b>อีเมล/รหัสผ่าน</b> ต้องทำใน Supabase Dashboard</div>
+        </Modal>
+      )}
+
+      {openKids && (
+        <Modal title={`บุตรหลานของ ${openKids.name}`} onClose={()=>setOpenKids(null)}
+          footer={<button className="btn btn-ghost" onClick={()=>setOpenKids(null)}>ปิด</button>}>
+          {linksOf(openKids.id).length === 0 ? (
+            <div className="muted" style={{padding:"8px 0 14px"}}>ยังไม่ได้ผูกนักเรียน</div>
+          ) : (
+            <div style={{display:"flex", flexDirection:"column", gap:8, marginBottom:14}}>
+              {linksOf(openKids.id).map(l => (
+                <div key={l.id} className="row-between" style={{padding:"8px 12px", background:"var(--bg-soft)", borderRadius:8}}>
+                  <div>
+                    <b>{(l.student && l.student.name) || "—"}</b>
+                    <span className="muted small"> • {(l.student && l.student.student_code) || "—"} • {(l.student && l.student.grade) || ""}</span>
+                    {l.relation && <span className="muted small"> • {l.relation}</span>}
+                  </div>
+                  <button className="btn btn-ghost btn-sm" style={{color:"#dc2626"}} onClick={()=>removeKid(l.id)} disabled={busy}>ยกเลิก</button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="row gap-2" style={{alignItems:"flex-end"}}>
+            <div className="field" style={{flex:2, margin:0}}><label>เพิ่มนักเรียน</label>
+              <select className="select" value={kidForm.studentId} onChange={e=>setKidForm(f=>({...f, studentId:e.target.value}))}>
+                <option value="">— เลือกนักเรียน —</option>
+                {studentsList
+                  .filter(s => !linksOf(openKids.id).some(l => l.student_id === s.id))
+                  .map(s => <option key={s.id} value={s.id}>{s.name}{s.code ? ` (${s.code})` : ""}{s.grade ? ` ${s.grade}` : ""}</option>)}
+              </select></div>
+            <div className="field" style={{flex:1, margin:0}}><label>ความสัมพันธ์</label>
+              <select className="select" value={kidForm.relation} onChange={e=>setKidForm(f=>({...f, relation:e.target.value}))}>
+                {PARENT_RELATIONS.map(r => <option key={r} value={r}>{r}</option>)}
+              </select></div>
+            <button className="btn btn-primary" onClick={addKid} disabled={busy || !kidForm.studentId}>ผูก</button>
+          </div>
         </Modal>
       )}
 

@@ -186,7 +186,7 @@ function SetPasswordScreen({ onDone }) {
 }
 
 function App() {
-  const [role, setRole] = React.useState(null); // null | student | teacher | admin
+  const [role, setRole] = React.useState(null); // null | student | teacher | admin | parent
   const [page, setPage] = React.useState("home");
   const [uploadAssignment, setUploadAssignment] = React.useState(null);
 
@@ -212,7 +212,7 @@ function App() {
 
   const login = (r) => {
     setRole(r);
-    setPage(r === "student" ? "home" : r === "teacher" ? "t-home" : "a-home");
+    setPage(r === "student" ? "home" : r === "teacher" ? "t-home" : r === "parent" ? "p-home" : "a-home");
   };
   const logout = async () => {
     try { await window.PfAuth?.signOut?.(); } catch (e) { /* offline */ }
@@ -247,7 +247,8 @@ function App() {
 
   const nav =
     role === "student" ? STUDENT_NAV :
-    role === "teacher" ? TEACHER_NAV : ADMIN_NAV;
+    role === "teacher" ? TEACHER_NAV :
+    role === "parent"  ? PARENT_NAV  : ADMIN_NAV;
 
   let view = null;
   if (role === "student") {
@@ -272,6 +273,11 @@ function App() {
     else if (page === "t-history")  view = <TeacherHistory/>;
     else if (page === "t-announce") view = <TeacherAnnounce toast={toastMsg}/>;
     else if (page === "t-profile")  view = <TeacherProfile toast={toastMsg} onLogout={logout}/>;
+  } else if (role === "parent") {
+    if      (page === "p-home")      view = <ParentHome go={setPage} toast={toastMsg}/>;
+    else if (page === "p-assess")    view = <ParentAssess toast={toastMsg}/>;
+    else if (page === "p-portfolio") view = <ParentPortfolio toast={toastMsg}/>;
+    else if (page === "p-profile")   view = <ParentProfile toast={toastMsg} onLogout={logout}/>;
   } else {
     if      (page === "a-home")       view = <AdminHome go={setPage}/>;
     else if (page === "a-users")      view = <AdminUsers toast={toastMsg}/>;

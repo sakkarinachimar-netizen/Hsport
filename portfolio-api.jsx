@@ -43,14 +43,19 @@ const PfUsers = {
     return data;
   },
   // สร้างผู้ใช้ใหม่ — ใช้ client ชั่วคราว เพื่อไม่ให้ session ของแอดมินถูกแทนที่
-  async createUser({ email, password, name, role, studentCode, grade }) {
+  // role = 'parent' → parentOf = รหัสนักเรียน (คั่นด้วย , ได้หลายคน) ระบบผูกให้อัตโนมัติ (trigger)
+  async createUser({ email, password, name, role, studentCode, grade, parentOf, relation }) {
     if (!window.PF_SUPABASE_READY) return null;
     const tmp = supabase.createClient(window.PF_SUPABASE_URL, window.PF_SUPABASE_ANON, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data, error } = await tmp.auth.signUp({
       email, password,
-      options: { data: { name, role, student_code: studentCode || null, grade: grade || null } },
+      options: { data: {
+        name, role, student_code: studentCode || null, grade: grade || null,
+        parent_of: role === 'parent' ? (parentOf || null) : null,
+        relation: role === 'parent' ? (relation || null) : null,
+      } },
     });
     if (error) throw error;
     return data;
@@ -259,6 +264,81 @@ const PfTermEvaluations = {
     if (!_pf()) return null;
     const { error } = await _pf().from('term_evaluation_evidence').delete().eq('id', id);
     if (error) throw error;
+  },
+};
+
+// ผู้ปกครอง ↔ นักเรียน (ตาราง parent_students)
+const PfParents = {
+  // ลูกของผู้ปกครองคนนี้ → [{ id, relation, student:{id,name,student_code,grade,nick} }]
+  async myChildren(parentId) {
+    if (!_pf()) return null;
+    const { data, error } = await _pf()
+      .from('parent_students')
+      .select('id, relation, student:student_id(id,name,nick,student_code,grade,email,advisor_name)')
+      .eq('parent_id', parentId)
+      .order('created_at');
+    if (error) throw error;
+    return (data || []).filter(r => r.student);
+  },
+  // ลิงก์ทั้งหมด (แอดมิน) — ใช้แสดงในหน้าจัดการผู้ใช้
+  async listAll() {
+    if (!_pf()) return null;
+    const { data, error } = await _pf()
+      .from('parent_students')
+      .select('id, parent_id, student_id, relation, student:student_id(id,name,student_code,grade)');
+    if (error) throw error;
+    return data || [];
+  },
+  async link(parentId, studentId, relation) {
+    if (!_pf()) return null;
+    const { error } = await _pf()
+      .from('parent_students')
+      .upsert({ parent_id: parentId, student_id: studentId, relation: relation || null },
+              { onConflict: 'parent_id,student_id' });
+    if (error) throw error;
+  },
+  async unlink(id) {
+    if (!_pf()) return null;
+    const { error } = await _pf().from('parent_students').delete().eq('id', id);
+    if (error) throw error;
+  },
+};
+
+// ผู้ปกครองประเมินสมรรถนะของบุตรหลาน (ตาราง parent_assessments)
+const PfParentAssessments = {
+  async get(parentId, studentId, term) {
+    if (!_pf()) return null;
+    const { data, error } = await _pf()
+      .from('parent_assessments')
+      .select('*')
+      .eq('parent_id', parentId).eq('student_id', studentId).eq('term', term)
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+  // ทุกแถวของนักเรียนคนนี้ (จากผู้ปกครองทุกคน) พร้อมชื่อผู้ประเมิน
+  async listByStudent(studentId) {
+    if (!_pf()) return null;
+    const { data, error } = await _pf()
+      .from('parent_assessments')
+      .select('*, parent:parent_id(id,name)')
+      .eq('student_id', studentId)
+      .order('term', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  },
+  async save({ parentId, studentId, term, levels, note }) {
+    if (!_pf()) return null;
+    const { data, error } = await _pf()
+      .from('parent_assessments')
+      .upsert({
+        parent_id: parentId, student_id: studentId, term,
+        levels: levels || {}, note: note || null,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'parent_id,student_id,term' })
+      .select().single();
+    if (error) throw error;
+    return data;
   },
 };
 
@@ -515,10 +595,11 @@ function _latestByUpdatedAt(rows) {
     (!best || (r.updated_at || "") > (best.updated_at || "")) ? r : best, null);
 }
 
-// คำนวณระดับสมรรถนะของนักเรียน = ค่าเฉลี่ยของ 3 แหล่ง (เท่าที่มี) ต่อสมรรถนะ:
+// คำนวณระดับสมรรถนะของนักเรียน = ค่าเฉลี่ยของ 4 แหล่ง (เท่าที่มี) ต่อสมรรถนะ:
 //  1) คะแนนจากชิ้นงานที่ครูตรวจให้ (evaluations ผูกกับ evidence_items)
 //  2) คะแนนประเมินตนเองของนักเรียน (self_assessments, เทอมล่าสุด)
 //  3) คะแนนประเมินภาพรวมรายเทอมจากครู (term_evaluations, เทอมล่าสุด)
+//  4) คะแนนประเมินจากผู้ปกครอง (parent_assessments, เทอมล่าสุดของผู้ปกครองแต่ละคน)
 // คืน { key → ระดับเฉลี่ย 1-5, ปัดเศษ }
 async function computeMyLevels(studentId) {
   if (!window.PfEvidence) return {};
@@ -556,6 +637,19 @@ async function computeMyLevels(studentId) {
     }
   } catch (e) { /* ignore */ }
 
+  // 4) ผู้ปกครองประเมิน (parent_assessments) — ใช้แถวล่าสุดของผู้ปกครองแต่ละคน
+  try {
+    if (window.PfParentAssessments) {
+      const rows = await window.PfParentAssessments.listByStudent(studentId);
+      const byParent = {};
+      (rows || []).forEach(r => { (byParent[r.parent_id] = byParent[r.parent_id] || []).push(r); });
+      Object.values(byParent).forEach(list => {
+        const latest = _latestByUpdatedAt(list);
+        if (latest && latest.levels) Object.entries(latest.levels).forEach(([k, v]) => push(k, v));
+      });
+    }
+  } catch (e) { /* ignore — ยังไม่ได้รัน migration */ }
+
   const out = {};
   Object.entries(buckets).forEach(([k, arr]) => {
     out[k] = Math.round(arr.reduce((a,b)=>a+b,0) / arr.length);
@@ -577,4 +671,4 @@ async function applyRubricOverrides() {
   } catch (e) { /* ignore */ }
 }
 
-Object.assign(window, { PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });
+Object.assign(window, { PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });

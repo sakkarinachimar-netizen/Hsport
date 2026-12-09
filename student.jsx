@@ -1075,7 +1075,7 @@ function StudentActivities({ toast }) {
 }
 
 /* ---------- Grades card (เกรดต่อเทอม + รายวิชา) ---------- */
-function StudentGradesCard({ studentId, toast, refreshKey, onChange }) {
+function StudentGradesCard({ studentId, toast, refreshKey, onChange, readOnly }) {
   const backend = !!(window.PfGrades && window.PF_SUPABASE_READY);
   const [rows, setRows] = React.useState([]);
   const [loading, setLoading] = React.useState(backend);
@@ -1142,13 +1142,13 @@ function StudentGradesCard({ studentId, toast, refreshKey, onChange }) {
   return (
     <div className="card mt-4">
       <div className="row-between" style={{marginBottom:8}}>
-        <h3 style={{margin:0}}>📚 เกรดของฉัน</h3>
-        <button className="btn btn-primary btn-sm" onClick={openAdd}>+ เพิ่ม/แก้ไขเทอม</button>
+        <h3 style={{margin:0}}>📚 {readOnly ? "ผลการเรียน" : "เกรดของฉัน"}</h3>
+        {!readOnly && <button className="btn btn-primary btn-sm" onClick={openAdd}>+ เพิ่ม/แก้ไขเทอม</button>}
       </div>
       {loading ? (
         <div className="muted" style={{padding:14}}>กำลังโหลด…</div>
       ) : semesters.length === 0 ? (
-        <div className="muted small" style={{padding:14}}>ยังไม่มีข้อมูลเกรด — กดปุ่ม "+ เพิ่ม/แก้ไขเทอม" เพื่อบันทึก</div>
+        <div className="muted small" style={{padding:14}}>{readOnly ? "ยังไม่มีข้อมูลเกรด" : 'ยังไม่มีข้อมูลเกรด — กดปุ่ม "+ เพิ่ม/แก้ไขเทอม" เพื่อบันทึก'}</div>
       ) : (
         <table className="table">
           <thead>
@@ -1165,7 +1165,7 @@ function StudentGradesCard({ studentId, toast, refreshKey, onChange }) {
                     <td key={s.key} className="mono small">{g[s.key] != null ? Number(g[s.key]).toFixed(2) : "—"}</td>
                   ))}
                   <td className="text-right">
-                    <button className="btn btn-ghost btn-sm" onClick={()=>openEdit(sem)}>แก้</button>
+                    {!readOnly && <button className="btn btn-ghost btn-sm" onClick={()=>openEdit(sem)}>แก้</button>}
                   </td>
                 </tr>
               );
@@ -1221,7 +1221,7 @@ function StudentGradesCard({ studentId, toast, refreshKey, onChange }) {
 }
 
 /* ---------- English exams card (IELTS / TOEFL / CUTEP) ---------- */
-function StudentEnglishExamsCard({ studentId, toast }) {
+function StudentEnglishExamsCard({ studentId, toast, readOnly }) {
   const backend = !!(window.PfEnglishExams && window.PF_SUPABASE_READY);
   const [rows, setRows] = React.useState([]);
   const [loading, setLoading] = React.useState(backend);
@@ -1279,12 +1279,12 @@ function StudentEnglishExamsCard({ studentId, toast }) {
     <div className="card mt-4">
       <div className="row-between" style={{marginBottom:8}}>
         <h3 style={{margin:0}}>🎓 คะแนนสอบภาษาอังกฤษ</h3>
-        <button className="btn btn-primary btn-sm" onClick={openNew}>+ เพิ่มผลสอบ</button>
+        {!readOnly && <button className="btn btn-primary btn-sm" onClick={openNew}>+ เพิ่มผลสอบ</button>}
       </div>
       {loading ? (
         <div className="muted" style={{padding:14}}>กำลังโหลด…</div>
       ) : rows.length === 0 ? (
-        <div className="muted small" style={{padding:14}}>ยังไม่มีผลสอบ — กด "+ เพิ่มผลสอบ" เพื่อบันทึก (IELTS / TOEFL / CUTEP)</div>
+        <div className="muted small" style={{padding:14}}>{readOnly ? "ยังไม่มีผลสอบ" : 'ยังไม่มีผลสอบ — กด "+ เพิ่มผลสอบ" เพื่อบันทึก (IELTS / TOEFL / CUTEP)'}</div>
       ) : (
         <table className="table">
           <thead><tr><th>ประเภท</th><th>คะแนน</th><th>วันสอบ</th><th>หมายเหตุ</th><th></th></tr></thead>
@@ -1298,7 +1298,7 @@ function StudentEnglishExamsCard({ studentId, toast }) {
                   <td className="mono small">{r.exam_date || "—"}</td>
                   <td className="muted small">{r.notes || "—"}</td>
                   <td className="text-right">
-                    <button className="btn btn-ghost btn-sm" onClick={()=>openEdit(r)}>แก้</button>
+                    {!readOnly && <button className="btn btn-ghost btn-sm" onClick={()=>openEdit(r)}>แก้</button>}
                   </td>
                 </tr>
               );

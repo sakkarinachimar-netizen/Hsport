@@ -27,6 +27,7 @@ function Topbar({ role, current, onNavigate, onLogout, items, user }) {
   const rolePill =
     role === "teacher" ? <span className="role-pill teacher">● อาจารย์ผู้ประเมิน</span>
     : role === "admin" ? <span className="role-pill admin">● ผู้ดูแลระบบ</span>
+    : role === "parent" ? <span className="role-pill teacher">● ผู้ปกครอง</span>
     : <span className="role-pill">● นักเรียน</span>;
   return (
     <header className="topbar">
