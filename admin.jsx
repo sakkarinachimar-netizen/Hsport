@@ -17,19 +17,33 @@ const ADMIN_ACTIVITIES = [];
 /* ---------- Admin Home ---------- */
 function AdminHome({ go }) {
   const u = window.pfCurrentUser || {};
-  const [counts, setCounts] = React.useState({ student: null, teacher: null, admin: null });
+  const [counts, setCounts] = React.useState({ student: null, teacher: null, admin: null, parent: null });
+  const [act, setAct] = React.useState(null);
   React.useEffect(() => {
     if (!window.PfUsers || !window.PF_SUPABASE_READY) return;
     (async () => {
       try {
         const all = await window.PfUsers.list();
-        const c = { student: 0, teacher: 0, admin: 0 };
+        const c = { student: 0, teacher: 0, admin: 0, parent: 0 };
         (all || []).forEach(x => { if (c[x.role] !== undefined) c[x.role]++; });
         setCounts(c);
       } catch (e) { /* leave as null */ }
+      try {
+        const term = currentTermGuess();
+        const [ev, te, apps] = await Promise.all([
+          window.PfStats.evidenceAll(),
+          window.PfTermEvaluations.listByTerm(term).catch(() => []),
+          window.PfInternship.applications().catch(() => []),
+        ]);
+        const sm = window.PfStats.summarize(ev);
+        setAct({ ...sm, term, termEvals: (te || []).length,
+          internPending: (apps || []).filter(a => a.status === "pending").length,
+          internApproved: (apps || []).filter(a => a.status === "approved").length });
+      } catch (e) { /* ignore */ }
     })();
   }, []);
-  const total = (counts.student || 0) + (counts.teacher || 0) + (counts.admin || 0);
+  const total = ["student","teacher","admin","parent"].reduce((a, k) => a + (counts[k] || 0), 0);
+  const empty = counts.student === 0;
 
   return (
     <div className="page">
@@ -42,13 +56,28 @@ function AdminHome({ go }) {
         </div>
       </div>
 
-      <div className="stat-grid mt-5" style={{gridTemplateColumns:"repeat(4,1fr)"}}>
+      <div className="stat-grid mt-5" style={{gridTemplateColumns:"repeat(5,1fr)"}}>
         <div className="stat stat-blue"><div className="num">{counts.student ?? "—"}</div><div className="lbl">นักเรียน</div></div>
         <div className="stat stat-purple"><div className="num">{counts.teacher ?? "—"}</div><div className="lbl">อาจารย์ผู้ประเมิน</div></div>
-        <div className="stat stat-green"><div className="num">{counts.admin ?? "—"}</div><div className="lbl">ผู้ดูแลระบบ</div></div>
+        <div className="stat stat-green"><div className="num">{counts.parent ?? "—"}</div><div className="lbl">ผู้ปกครอง</div></div>
+        <div className="stat stat-purple"><div className="num">{counts.admin ?? "—"}</div><div className="lbl">ผู้ดูแลระบบ</div></div>
         <div className="stat stat-amber"><div className="num">{total || "—"}</div><div className="lbl">ผู้ใช้ทั้งหมด</div></div>
       </div>
 
+      <div className="card mt-5">
+        <div className="row-between">
+          <h2 className="mb-0">กิจกรรมในระบบ</h2>
+          <button className="btn btn-ghost btn-sm" onClick={()=>go("a-reports")}>ดูรายงาน →</button>
+        </div>
+        <div className="stat-grid mt-3" style={{gridTemplateColumns:"repeat(4,1fr)"}}>
+          <div className="stat stat-blue"><div className="num">{act ? act.total : "—"}</div><div className="lbl">หลักฐานทั้งหมด</div></div>
+          <div className="stat stat-amber"><div className="num">{act ? act.pending : "—"}</div><div className="lbl">หลักฐานรอตรวจ</div></div>
+          <div className="stat stat-green"><div className="num">{act ? act.termEvals : "—"}</div><div className="lbl">ประเมินรายเทอมแล้ว ({act ? act.term : "—"})</div></div>
+          <div className="stat stat-purple"><div className="num">{act ? act.internPending : "—"}</div><div className="lbl">คำขอฝึกงานรออนุมัติ</div></div>
+        </div>
+      </div>
+
+      {empty && (
       <div className="card mt-5">
         <div className="row-between">
           <h2 className="mb-0">เริ่มต้นใช้งานระบบ</h2>
@@ -59,13 +88,14 @@ function AdminHome({ go }) {
           → <b>(2)</b> นักเรียนล็อกอินเข้ามาอัปโหลดหลักฐาน → <b>(3)</b> อาจารย์ตรวจประเมิน
         </div>
       </div>
+      )}
     </div>
   );
 }
 
 /* ---- mini Bar chart ---- */
 function BarChart({ data }) {
-  const max = Math.max(...data.map(d => d.v));
+  const max = Math.max(1, ...data.map(d => d.v));
   const w = 520, h = 200, pad = 24, bw = (w - pad*2) / data.length - 8;
   return (
     <svg viewBox={`0 0 ${w} ${h}`} style={{width:"100%", height:"auto"}}>
@@ -932,20 +962,94 @@ function AdminRubrics({ toast }) {
 
 /* ---------- Reports ---------- */
 function AdminReports() {
+  const backend = !!(window.PfStats && window.PF_SUPABASE_READY);
+  const [rows, setRows] = React.useState(null);
+  const [err, setErr] = React.useState("");
+  React.useEffect(() => {
+    if (!backend) { setRows([]); return; }
+    window.PfStats.evidenceAll().then(setRows).catch(e => { setErr(e.message || String(e)); setRows([]); });
+  }, [backend]);
+
+  const r = React.useMemo(() => {
+    if (!rows) return null;
+    const now = Date.now(), DAY = 86400000;
+    const sm = window.PfStats ? window.PfStats.summarize(rows) : { total: 0 };
+    const active7 = new Set(rows.filter(x => now - new Date(x.created_at) < 7 * DAY).map(x => x.student_id)).size;
+    // เวลารอประเมิน = ผลตรวจแรก − วันที่ส่ง
+    const waits = [];
+    rows.forEach(x => {
+      const es = (x.evaluations || []).map(e => new Date(e.created_at)).sort((a, b) => a - b);
+      if (es.length) waits.push((es[0] - new Date(x.created_at)) / DAY);
+    });
+    const avgWait = waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null;
+    const d = new Date(); const monthStart = new Date(d.getFullYear(), d.getMonth(), 1);
+    const thisMonth = rows.filter(x => new Date(x.created_at) >= monthStart).length;
+    const comps = [...CORE_COMPETENCIES, ...SPEC_COMPETENCIES].map(c => ({
+      c, n: rows.filter(x => [...(x.core_competencies || []), ...(x.spec_competencies || [])].includes(c.full)).length,
+    }));
+    // 6 เดือนล่าสุด
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const a = new Date(d.getFullYear(), d.getMonth() - i, 1), b = new Date(d.getFullYear(), d.getMonth() - i + 1, 1);
+      months.push({ l: a.toLocaleDateString("th-TH", { month: "short" }), v: rows.filter(x => { const t = new Date(x.created_at); return t >= a && t < b; }).length });
+    }
+    // นักเรียนที่ยังไม่มีหลักฐาน/มีมากสุด
+    const byStudent = {};
+    rows.forEach(x => {
+      const k = x.student_id; if (!byStudent[k]) byStudent[k] = { name: (x.student && x.student.name) || "—", grade: (x.student && x.student.grade) || "", n: 0, ok: 0 };
+      byStudent[k].n++; if (x.status === "approved") byStudent[k].ok++;
+    });
+    const top = Object.values(byStudent).sort((a, b) => b.n - a.n).slice(0, 8);
+    return { sm, active7, avgWait, thisMonth, comps, months, top };
+  }, [rows]);
+
+  const maxComp = r ? Math.max(1, ...r.comps.map(x => x.n)) : 1;
   return (
     <div className="page">
       <h2 style={{fontSize:22}}>รายงานและภาพรวม</h2>
+      {err && <div className="card muted small" style={{color:"#dc2626"}}>โหลดข้อมูลไม่สำเร็จ: {err}</div>}
 
       <div className="stat-grid mt-3" style={{gridTemplateColumns:"repeat(4,1fr)"}}>
-        <div className="stat stat-blue"><div className="num">—</div><div className="lbl">คะแนนเฉลี่ยรวม</div></div>
-        <div className="stat stat-green"><div className="num">—</div><div className="lbl">นักเรียนใช้งาน 7 วันล่าสุด</div></div>
-        <div className="stat stat-amber"><div className="num">—</div><div className="lbl">เวลาเฉลี่ยรอประเมิน</div></div>
-        <div className="stat stat-purple"><div className="num">—</div><div className="lbl">หลักฐานที่ส่งเดือนนี้</div></div>
+        <div className="stat stat-blue"><div className="num">{r && r.sm.avgScore != null ? r.sm.avgScore.toFixed(2) : "—"}</div><div className="lbl">คะแนนเฉลี่ยรวม (จากผลตรวจ {r ? r.sm.scoreCount : 0} ครั้ง)</div></div>
+        <div className="stat stat-green"><div className="num">{r ? r.active7 : "—"}</div><div className="lbl">นักเรียนที่ส่งหลักฐาน 7 วันล่าสุด</div></div>
+        <div className="stat stat-amber"><div className="num">{r && r.avgWait != null ? r.avgWait.toFixed(1) + " วัน" : "—"}</div><div className="lbl">เวลาเฉลี่ยรอประเมิน</div></div>
+        <div className="stat stat-purple"><div className="num">{r ? r.thisMonth : "—"}</div><div className="lbl">หลักฐานที่ส่งเดือนนี้</div></div>
       </div>
 
-      <div className="card mt-5 muted" style={{padding:30,textAlign:"center"}}>
-        รายงานจะแสดงเมื่อมีข้อมูลการใช้งานในระบบ (นักเรียนส่งหลักฐาน + อาจารย์ประเมิน)
-      </div>
+      {!r ? <div className="card mt-5 muted" style={{padding:30,textAlign:"center"}}>กำลังโหลด…</div>
+      : r.sm.total === 0 ? (
+        <div className="card mt-5 muted" style={{padding:30,textAlign:"center"}}>
+          รายงานจะแสดงเมื่อมีข้อมูลการใช้งานในระบบ (นักเรียนส่งหลักฐาน + อาจารย์ประเมิน)
+        </div>
+      ) : (<>
+        <div className="two-col mt-5">
+          <div className="card">
+            <h3 style={{marginTop:0}}>หลักฐานที่ส่งรายเดือน</h3>
+            <BarChart data={r.months.map(m => ({ ...m, v: m.v }))}/>
+            <div className="muted small">สถานะทั้งหมด: ผ่าน {r.sm.approved} • รอตรวจ {r.sm.pending} • ต้องปรับปรุง {r.sm.revise}</div>
+          </div>
+          <div className="card">
+            <h3 style={{marginTop:0}}>จำนวนหลักฐานตามสมรรถนะ</h3>
+            {r.comps.map(({ c, n }) => (
+              <div key={c.key} style={{margin:"6px 0"}}>
+                <div className="row-between small"><span>{c.short}</span><b className="mono">{n}</b></div>
+                <div style={{height:6, background:"var(--line)", borderRadius:4}}>
+                  <div style={{width:`${n / maxComp * 100}%`, height:"100%", borderRadius:4, background:"var(--primary)"}}></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="card mt-5">
+          <h3 style={{marginTop:0}}>นักเรียนที่ส่งหลักฐานมากที่สุด</h3>
+          <table className="table">
+            <thead><tr><th>นักเรียน</th><th>ชั้น</th><th style={{textAlign:"right"}}>หลักฐาน</th><th style={{textAlign:"right"}}>ผ่านแล้ว</th></tr></thead>
+            <tbody>{r.top.map((x, i) => (
+              <tr key={i}><td>{x.name}</td><td>{x.grade || "—"}</td><td className="mono" style={{textAlign:"right"}}>{x.n}</td><td className="mono" style={{textAlign:"right"}}>{x.ok}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </>)}
     </div>
   );
 }
@@ -953,12 +1057,38 @@ function AdminReports() {
 /* ---------- Settings ---------- */
 function AdminSettings({ toast, onLogout }) {
   const me = window.pfCurrentUser || {};
+  const backend = !!(window.PfSettings && window.PF_SUPABASE_READY);
+  const S = window.PF_SETTINGS || {};
   const [cfg, setCfg] = React.useState({
-    semester: "1/2567",
-    schoolName: "โรงเรียนสาธิต มศว ปทุมวัน",
-    primary: "#2f6bff",
+    semester: S.current_term || "",
+    schoolName: S.school_name || "",
+    primary: S.primary_color || "#2f6bff",
   });
+  const [busy, setBusy] = React.useState(false);
   const set = (k, v) => setCfg(c => ({ ...c, [k]: v }));
+  React.useEffect(() => {
+    if (!backend) return;
+    window.PfSettings.load().then(s => s && setCfg({
+      semester: s.current_term || "", schoolName: s.school_name || "", primary: s.primary_color || "#2f6bff",
+    })).catch(() => {});
+  }, [backend]);
+  // ตัวเลือกภาคเรียน: ปีปัจจุบัน ±1
+  const by = new Date().getFullYear() + 543;
+  const termOpts = [];
+  [by - 1, by, by + 1].forEach(y => ["1", "2"].forEach(t => termOpts.push(`${t}/${y}`)));
+  if (cfg.semester && !termOpts.includes(cfg.semester)) termOpts.push(cfg.semester);
+  const saveCfg = async () => {
+    if (!backend) { toast("บันทึกได้เมื่อเชื่อมฐานข้อมูลแล้ว"); return; }
+    if (!cfg.schoolName.trim()) { toast("กรุณากรอกชื่อสถานศึกษา"); return; }
+    const values = { school_name: cfg.schoolName.trim(), current_term: cfg.semester || null, primary_color: cfg.primary };
+    setBusy(true);
+    try {
+      await window.PfSettings.save(values);
+      window.applySettingsToPage(values);
+      toast("บันทึกการตั้งค่าเรียบร้อย");
+    } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.message || e) + " — ได้รัน migration 20261212 แล้วหรือยัง"); }
+    finally { setBusy(false); }
+  };
   return (
     <div className="page">
       <h2 style={{fontSize:22}}>ตั้งค่าระบบ</h2>
@@ -984,8 +1114,10 @@ function AdminSettings({ toast, onLogout }) {
             <input className="input" value={cfg.schoolName} onChange={e=>set("schoolName", e.target.value)}/></div>
           <div className="field"><label>ภาคเรียนปัจจุบัน</label>
             <select className="select" value={cfg.semester} onChange={e=>set("semester", e.target.value)}>
-              <option>1/2567</option><option>2/2567</option><option>1/2568</option>
-            </select></div>
+              <option value="">อัตโนมัติตามวันที่ ({(() => { const m = new Date().getMonth(); return (m>=4&&m<=9?"1":"2") + "/" + by; })()})</option>
+              {termOpts.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <div className="muted small" style={{marginTop:4}}>ใช้เป็นค่าเริ่มต้นของการประเมินตนเอง/ผู้ปกครอง/อาจารย์รายเทอม</div></div>
           <div className="field"><label>สีหลักของระบบ</label>
             <div className="row gap-2">
               {["#2f6bff","#0ea5e9","#10b981","#8b5cf6","#ec4899"].map(c => (
@@ -994,6 +1126,7 @@ function AdminSettings({ toast, onLogout }) {
               ))}
             </div>
           </div>
+          <button className="btn btn-primary mt-3" onClick={saveCfg} disabled={busy}>{busy ? "กำลังบันทึก…" : "บันทึกการตั้งค่า"}</button>
         </div>
       </div>
 

@@ -40,6 +40,7 @@ function Login({ onLogin }) {
         window.pfCurrentUser = profile;
         await window.applyRubricOverrides?.();
         await window.applyEnglishExamTypes?.();
+        await window.applyAppSettings?.();
         onLogin(profile.role, profile);
       } catch (e2) {
         setErr(e2?.message === "Invalid login credentials"
@@ -237,6 +238,7 @@ function App() {
             window.pfCurrentUser = profile;
             await window.applyRubricOverrides?.();
             await window.applyEnglishExamTypes?.();
+            await window.applyAppSettings?.();
             login(profile.role);
           }
         }

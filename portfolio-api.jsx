@@ -133,7 +133,7 @@ const PfEvidence = {
     if (error) throw error;
     return data;
   },
-  async create({ studentId, title, kind, date, core, spec, reflection, driveLinks, assignedTeacherId, assignmentId }) {
+  async create({ studentId, title, kind, date, core, spec, subs, reflection, driveLinks, assignedTeacherId, assignmentId }) {
     if (!_pf()) return null;
     const { data: ev, error } = await _pf()
       .from('evidence_items')
@@ -142,6 +142,7 @@ const PfEvidence = {
         assigned_teacher_id: assignedTeacherId || null,
         assignment_id: assignmentId || null,
         core_competencies: core || [], spec_competencies: spec || [],
+        ...(subs && subs.length ? { sub_competencies: subs } : {}),
         reflection, status: 'pending',
       })
       .select().single();
@@ -205,12 +206,13 @@ const PfSelfAssessments = {
     if (error) throw error;
     return data;
   },
-  async save({ studentId, term, levels, note }) {
+  async save({ studentId, term, levels, note, reasons, evidenceRefs, goals }) {
     if (!_pf()) return null;
     const { data, error } = await _pf()
       .from('self_assessments')
       .upsert({
         student_id: studentId, term, levels: levels || {}, note: note || null,
+        reasons: reasons || {}, evidence_refs: evidenceRefs || {}, goals: goals || null,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'student_id,term' })
       .select().single();
@@ -419,6 +421,89 @@ const PfInternship = {
     if (!_pf()) return null;
     const { error } = await _pf().from('internship_periods').upsert(period);
     if (error) throw error;
+  },
+  // นักเรียนยกเลิกคำขอที่ยังรออนุมัติ (RLS: เฉพาะของตัวเอง + status pending)
+  async cancel(id) {
+    if (!_pf()) return null;
+    const { data, error } = await _pf().from('internship_applications').delete().eq('id', id).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error("ยกเลิกไม่ได้ — คำขออาจได้รับการพิจารณาไปแล้ว");
+  },
+  // นักเรียนส่งบันทึกสะท้อนคิดหลังฝึก
+  async submitReflection(id, text) {
+    if (!_pf()) return null;
+    const { error } = await _pf().rpc('submit_internship_reflection', { p_app: id, p_text: text });
+    if (error) throw error;
+  },
+  // อาจารย์ประเมินผลการฝึกงาน (คะแนน 1–5 + ความเห็น)
+  async evaluate(id, { score, comment, evaluatorId }) {
+    if (!_pf()) return null;
+    const { error } = await _pf().from('internship_applications').update({
+      evaluated: true, score: Number(score), eval_comment: comment || null,
+      evaluated_by: evaluatorId || null, evaluated_at: new Date().toISOString(),
+    }).eq('id', id);
+    if (error) throw error;
+  },
+};
+
+// ตั้งค่าระบบ (ตาราง app_settings: key → value jsonb)
+const PF_SETTINGS_DEFAULT = {
+  school_name: "โรงเรียนสาธิตมหาวิทยาลัยศรีนครินทรวิโรฒ ปทุมวัน",
+  current_term: null,
+  primary_color: "#2f6bff",
+};
+window.PF_SETTINGS = { ...PF_SETTINGS_DEFAULT };
+const PfSettings = {
+  async load() {
+    if (!_pf()) return null;
+    const { data, error } = await _pf().from('app_settings').select('key, value');
+    if (error) throw error;
+    const out = { ...PF_SETTINGS_DEFAULT };
+    (data || []).forEach(r => { if (r.value !== null && r.value !== undefined) out[r.key] = r.value; });
+    return out;
+  },
+  async save(values) {
+    if (!_pf()) return null;
+    const rows = Object.entries(values).map(([key, value]) => ({
+      key, value: value === "" ? null : value, updated_at: new Date().toISOString(),
+    }));
+    const { error } = await _pf().from('app_settings').upsert(rows, { onConflict: 'key' });
+    if (error) throw error;
+  },
+};
+// ใช้ค่าตั้งค่ากับทั้งระบบ (ภาคเรียนปัจจุบัน / สีหลัก / ชื่อสถานศึกษา)
+function applySettingsToPage(s) {
+  window.PF_SETTINGS = { ...PF_SETTINGS_DEFAULT, ...(s || {}) };
+  const c = window.PF_SETTINGS.primary_color;
+  if (c && /^#[0-9a-f]{6}$/i.test(c)) document.documentElement.style.setProperty("--primary", c);
+}
+async function applyAppSettings() {
+  try { applySettingsToPage(await PfSettings.load()); }
+  catch (e) { /* ยังไม่ได้รัน migration → ใช้ค่าเริ่มต้น */ }
+}
+
+// สถิติสำหรับแดชบอร์ด (คำนวณจากข้อมูลจริง)
+const PfStats = {
+  // หลักฐาน + ผลตรวจทั้งหมดที่ผู้ใช้ปัจจุบันเห็นได้ (ครู/แอดมิน = ทุกคน)
+  async evidenceAll() {
+    if (!_pf()) return [];
+    const { data, error } = await _pf().from('evidence_items')
+      .select('id, student_id, status, created_at, title, core_competencies, spec_competencies, evaluations(score, evaluator_id, created_at), student:student_id(id,name,grade)')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  },
+  summarize(rows) {
+    const scores = [];
+    let approved = 0, pending = 0, revise = 0;
+    (rows || []).forEach(r => {
+      if (r.status === 'approved') approved++;
+      else if (r.status === 'revise') revise++;
+      else pending++;
+      (r.evaluations || []).forEach(e => { if (e.score != null) scores.push(Number(e.score)); });
+    });
+    const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+    return { total: (rows || []).length, approved, pending, revise, avgScore: avg, scoreCount: scores.length };
   },
 };
 
@@ -743,4 +828,4 @@ async function applyRubricOverrides() {
   } catch (e) { /* ignore */ }
 }
 
-Object.assign(window, { PfEnglishExamTypes, applyEnglishExamTypes, PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });
+Object.assign(window, { PfSettings, applyAppSettings, applySettingsToPage, PfStats, PfEnglishExamTypes, applyEnglishExamTypes, PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });

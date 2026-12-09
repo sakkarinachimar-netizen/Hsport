@@ -43,8 +43,11 @@ function StudentInternship({ toast }) {
         window.PfInternship.applications(),
       ]);
       setSites((siteRows || []).map(mapSiteRow));
-      const mine = (allApps || []).find(a => a.student_id === window.pfCurrentUser.id);
+      const mineAll = (allApps || []).filter(a => a.student_id === window.pfCurrentUser.id);
+      // คำขอที่ยังมีผล (รออนุมัติ/อนุมัติ) มาก่อน — ถ้าถูกปฏิเสธ สมัครที่ใหม่ได้
+      const mine = mineAll.find(a => a.status === "pending" || a.status === "approved") || mineAll[0];
       setMyApp(mine || null);
+      setReflection((mine && mine.reflection) || "");
     } catch (e) { toast("โหลดข้อมูลฝึกงานไม่สำเร็จ: " + (e.message||e)); }
     finally { setLoading(false); }
   }, [backend, toast]);
@@ -53,6 +56,30 @@ function StudentInternship({ toast }) {
   const filteredSites = sites.filter(s => field === "all" || s.field === field);
 
   const [open, setOpen] = React.useState(null);
+  const [reflection, setReflection] = React.useState("");
+  const activeApp = myApp && (myApp.status === "pending" || myApp.status === "approved") ? myApp : null;
+
+  const cancelApp = async () => {
+    if (!myApp || !confirm("ยกเลิกคำขอฝึกงานนี้? (สมัครสถานที่อื่นได้หลังยกเลิก)")) return;
+    setBusy(true);
+    try {
+      await window.PfInternship.cancel(myApp.id);
+      toast("ยกเลิกคำขอแล้ว");
+      await load();
+      setTab("browse");
+    } catch (e) { toast("ยกเลิกไม่สำเร็จ: " + (e.message||e)); }
+    finally { setBusy(false); }
+  };
+  const sendReflection = async () => {
+    if (reflection.trim().length < 20) { toast("เขียนบันทึกสะท้อนคิดอย่างน้อย 20 ตัวอักษร"); return; }
+    setBusy(true);
+    try {
+      await window.PfInternship.submitReflection(myApp.id, reflection.trim());
+      toast("ส่งบันทึกสะท้อนคิดเรียบร้อย");
+      await load();
+    } catch (e) { toast("ส่งไม่สำเร็จ: " + (e.message||e)); }
+    finally { setBusy(false); }
+  };
 
   const apply = async (site) => {
     if (site.status === "full") { toast("ที่นั่งเต็มแล้ว"); return; }
@@ -65,11 +92,11 @@ function StudentInternship({ toast }) {
         siteId: site.id,
         periodId: null,
       });
-      toast("ส่งคำขอฝึกงานเรียบร้อย รออาจารย์อนุมัติ");
+      toast("ส่งคำขอฝึกงานเรียบร้อย รออนุมัติ");
       setOpen(null);
       setTab("status");
       await load();
-    } catch (e) { toast("สมัครไม่สำเร็จ: " + (e.message||e)); }
+    } catch (e) { toast("สมัครไม่สำเร็จ: " + (e.message||e)); await load(); }
     finally { setBusy(false); }
   };
 
@@ -109,7 +136,7 @@ function StudentInternship({ toast }) {
           ) : (
           <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(340px, 1fr))", gap:14}}>
             {filteredSites.map(s => {
-              const isMine = myApp && myApp.site_id === s.id;
+              const isMine = activeApp && activeApp.site_id === s.id;
               return (
                 <div key={s.id} className="card" style={{padding:18, display:"flex", flexDirection:"column"}}>
                   <div className="row-between" style={{gap:8, alignItems:"flex-start"}}>
@@ -135,13 +162,15 @@ function StudentInternship({ toast }) {
                       <span className="muted">ที่นั่ง </span>
                       <b className="mono">{s.cap - s.taken}/{s.cap}</b>
                     </div>
-                    {s.status === "full" || s.taken >= s.cap
-                      ? <Pill kind="red">เต็ม</Pill>
-                      : isMine
-                        ? <Pill kind="green">สมัครแล้ว</Pill>
-                        : <button className="btn btn-primary btn-sm" onClick={()=>setOpen(s)} disabled={!!myApp || busy}>
-                            {myApp ? "สมัครแล้ว (อื่น)" : "เลือกสมัคร"}
-                          </button>}
+                    {isMine
+                      ? <Pill kind="green">สมัครแล้ว</Pill>
+                      : s.status === "closed"
+                        ? <Pill kind="gray">ปิดรับสมัคร</Pill>
+                        : s.status === "full" || (s.cap > 0 && s.taken >= s.cap)
+                          ? <Pill kind="red">เต็ม</Pill>
+                          : <button className="btn btn-primary btn-sm" onClick={()=>setOpen(s)} disabled={!!activeApp || busy}>
+                              {activeApp ? "สมัครที่อื่นแล้ว" : "เลือกสมัคร"}
+                            </button>}
                   </div>
                 </div>
               );
@@ -174,11 +203,35 @@ function StudentInternship({ toast }) {
               </div>
               {myApp.evaluated && (
                 <div>
-                  <div className="small muted">คะแนนประเมิน</div>
+                  <div className="small muted">คะแนนประเมินจากอาจารย์</div>
                   <div><b className="mono">{myApp.score}/5</b></div>
                 </div>
               )}
             </div>
+            {myApp.evaluated && myApp.eval_comment && (
+              <div className="privacy mt-4"><div className="h">💬 ความเห็นอาจารย์</div><div className="mt-2" style={{whiteSpace:"pre-wrap"}}>{myApp.eval_comment}</div></div>
+            )}
+            {myApp.status === "pending" && (
+              <div className="row mt-4" style={{justifyContent:"flex-end"}}>
+                <button className="btn btn-ghost btn-sm" style={{color:"#dc2626"}} onClick={cancelApp} disabled={busy}>ยกเลิกคำขอ</button>
+              </div>
+            )}
+            {myApp.status === "rejected" && (
+              <div className="muted small mt-4">คำขอนี้ไม่ได้รับอนุมัติ — <a href="#" onClick={e=>{e.preventDefault(); setTab("browse");}}>เลือกสถานที่อื่น</a></div>
+            )}
+            {myApp.status === "approved" && (<>
+              <div className="divider-h"></div>
+              <h3 style={{fontSize:15, marginBottom:4}}>📝 บันทึกสะท้อนคิดหลังฝึกงาน {myApp.reflection_done && <Pill kind="green">ส่งแล้ว</Pill>}</h3>
+              <div className="muted small">ได้เรียนรู้อะไร ใช้สมรรถนะข้อใด และจะพัฒนาตนเองต่ออย่างไร{myApp.evaluated ? " (อาจารย์ประเมินแล้ว แก้ไม่ได้)" : ""}</div>
+              <textarea className="textarea mt-2" rows={6} value={reflection} onChange={e=>setReflection(e.target.value)}
+                disabled={busy || myApp.evaluated} placeholder="เช่น ได้ฝึกเจาะเลือดและเตรียมสไลด์ ทำให้เข้าใจ…"/>
+              {!myApp.evaluated && (
+                <div className="row mt-2" style={{justifyContent:"space-between", alignItems:"center"}}>
+                  <span className="muted small">{myApp.reflection_at ? "ส่งล่าสุด " + new Date(myApp.reflection_at).toLocaleString("th-TH") : ""}</span>
+                  <button className="btn btn-primary btn-sm" onClick={sendReflection} disabled={busy}>{myApp.reflection_done ? "อัปเดตบันทึก" : "ส่งบันทึก"}</button>
+                </div>
+              )}
+            </>)}
           </div>
         ) : myApp ? (
           <div className="card muted" style={{padding:40,textAlign:"center"}}>ข้อมูลสถานที่ที่สมัครไม่ครบ</div>
@@ -253,6 +306,24 @@ function TeacherInternship({ toast }) {
     } catch (e) { toast("อัปเดตไม่สำเร็จ: " + (e.message||e)); }
   };
 
+  // ประเมินผลการฝึกงาน
+  const [evalFor, setEvalFor] = React.useState(null);   // { app, score, comment }
+  const [evalBusy, setEvalBusy] = React.useState(false);
+  const saveEval = async () => {
+    const sc = Number(evalFor.score);
+    if (!(sc >= 1 && sc <= 5)) { toast("ให้คะแนน 1–5"); return; }
+    setEvalBusy(true);
+    try {
+      await window.PfInternship.evaluate(evalFor.app.id, {
+        score: sc, comment: evalFor.comment.trim(), evaluatorId: (window.pfCurrentUser || {}).id,
+      });
+      toast("บันทึกผลประเมินการฝึกงานแล้ว");
+      setEvalFor(null);
+      await load();
+    } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.message||e)); }
+    finally { setEvalBusy(false); }
+  };
+
   const pending = apps.filter(a => a.status === "pending");
   const ongoing = apps.filter(a => a.status === "approved" && !a.evaluated);
   const done    = apps.filter(a => a.evaluated);
@@ -261,7 +332,7 @@ function TeacherInternship({ toast }) {
   return (
     <div className="page">
       <h2 style={{fontSize:22}}>การฝึกงานของนักเรียน</h2>
-      <div className="muted small">อนุมัติ/ปฏิเสธคำขอ และดูภาพรวมว่านักเรียนคนไหนเลือกฝึกที่ไหน</div>
+      <div className="muted small">อนุมัติ/ปฏิเสธคำขอ อ่านบันทึกสะท้อนคิด และประเมินผลการฝึกงาน</div>
 
       <div className="stat-grid mt-4" style={{gridTemplateColumns:"repeat(3,1fr)"}}>
         <div className="stat stat-amber"><div className="num">{pending.length}</div><div className="lbl">รออนุมัติ</div></div>
@@ -297,18 +368,52 @@ function TeacherInternship({ toast }) {
                     <div className="muted small mono mt-2">🗓 {site.startDate || "—"} → {site.endDate || "—"}{site.hoursPerDay ? ` • ${site.hoursPerDay} ชม./วัน` : ""}</div>
                   )}
                   <div className="muted small mt-2">ส่งคำขอ {a.applied_at ? new Date(a.applied_at).toLocaleDateString("th-TH") : "—"}</div>
-                  {a.evaluated && <Pill kind="green">คะแนน {a.score}/5</Pill>}
+                  {a.status === "approved" && (
+                    a.reflection_done
+                      ? <details className="mt-2"><summary className="small" style={{cursor:"pointer"}}>📝 บันทึกสะท้อนคิดของนักเรียน</summary>
+                          <div className="small mt-2" style={{whiteSpace:"pre-wrap", background:"var(--bg-soft,#f8fafc)", padding:10, borderRadius:8}}>{a.reflection}</div></details>
+                      : <div className="muted small mt-2">📝 ยังไม่ส่งบันทึกสะท้อนคิด</div>
+                  )}
+                  {a.evaluated && <div className="mt-2"><Pill kind="green">คะแนน {a.score}/5</Pill>{a.eval_comment && <span className="muted small"> — {a.eval_comment}</span>}</div>}
                 </div>
                 <div className="row gap-2">
                   {a.status === "pending" && <>
                     <button className="btn btn-teal btn-sm" onClick={()=>setStatus(a.id, "approved")}>อนุมัติ</button>
                     <button className="btn btn-ghost btn-sm" onClick={()=>setStatus(a.id, "rejected")} style={{color:"#dc2626"}}>ปฏิเสธ</button>
                   </>}
+                  {a.status === "approved" && (
+                    <button className={"btn btn-sm " + (a.evaluated ? "btn-ghost" : "btn-primary")}
+                      onClick={()=>setEvalFor({ app: a, score: a.score ? String(a.score) : "", comment: a.eval_comment || "" })}>
+                      {a.evaluated ? "แก้ผลประเมิน" : "ประเมินผลการฝึก"}
+                    </button>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+
+      {evalFor && (
+        <Modal title={"ประเมินผลการฝึกงาน — " + (evalFor.app.student_name || "")} onClose={()=>setEvalFor(null)} width={560}
+          footer={<>
+            <button className="btn btn-ghost" onClick={()=>setEvalFor(null)}>ยกเลิก</button>
+            <button className="btn btn-primary" onClick={saveEval} disabled={evalBusy}>{evalBusy ? "กำลังบันทึก…" : "บันทึกผลประเมิน"}</button>
+          </>}>
+          {!evalFor.app.reflection_done && <div className="muted small" style={{marginBottom:10}}>⚠️ นักเรียนยังไม่ส่งบันทึกสะท้อนคิด — ประเมินได้ แต่แนะนำให้รอบันทึกก่อน</div>}
+          <div className="field"><label>คะแนนภาพรวม (1–5)</label>
+            <div className="row gap-2">
+              {[1,2,3,4,5].map(n => (
+                <button key={n} type="button" className={"btn btn-sm " + (String(n) === String(evalFor.score) ? "btn-primary" : "btn-ghost")}
+                  onClick={()=>setEvalFor(f => ({ ...f, score: String(n) }))}>{n}</button>
+              ))}
+            </div>
+            <div className="muted small" style={{marginTop:4}}>1 = ต้องปรับปรุง · 3 = ตามที่คาดหวัง · 5 = ดีเยี่ยม</div>
+          </div>
+          <div className="field"><label>ความเห็นถึงนักเรียน</label>
+            <textarea className="textarea" rows={4} value={evalFor.comment} onChange={e=>setEvalFor(f => ({ ...f, comment: e.target.value }))}
+              placeholder="จุดเด่น สิ่งที่ควรพัฒนา"/></div>
+        </Modal>
       )}
     </div>
   );

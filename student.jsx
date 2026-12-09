@@ -20,7 +20,7 @@ function currentProfile() {
     studentId: u.student_code || "",
     name: u.name || "",
     classroom: u.grade || "",
-    school: "โรงเรียนสาธิตมหาวิทยาลัยศรีนครินทรวิโรฒ ปทุมวัน",
+    school: (window.PF_SETTINGS && window.PF_SETTINGS.school_name) || "โรงเรียนสาธิตมหาวิทยาลัยศรีนครินทรวิโรฒ ปทุมวัน",
     email: u.email || "",
     phone: u.phone || "",
     advisor: u.advisor_name || "",
@@ -46,9 +46,18 @@ function StudentHome({ go, toast }) {
   const [gradeAvg, setGradeAvg] = React.useState({});
   const [gradeRows, setGradeRows] = React.useState([]);  // ใช้คำนวณ TCAS
   const [englishLatest, setEnglishLatest] = React.useState({}); // { type → {score, date} ล่าสุด }
+  const [recent, setRecent] = React.useState(null);   // หลักฐานล่าสุด 3 ชิ้น
+  const [evStats, setEvStats] = React.useState(null);
   React.useEffect(() => {
     if (!window.pfCurrentUser) return;
     let alive = true;
+    if (window.PfEvidence && window.PF_SUPABASE_READY) {
+      window.PfEvidence.listMine(window.pfCurrentUser.id).then(rows => {
+        if (!alive) return;
+        setRecent((rows || []).slice(0, 3).map(mapEvidenceRow));
+        if (window.PfStats) setEvStats(window.PfStats.summarize(rows || []));
+      }).catch(() => setRecent([]));
+    }
     if (window.computeMyLevels) {
       window.computeMyLevels(window.pfCurrentUser.id).then(l => { if (alive) setLevels(l); });
     }
@@ -85,7 +94,7 @@ function StudentHome({ go, toast }) {
         <div className="avatar">👩‍🎓</div>
         <div>
           <h1>สวัสดี {(window.pfCurrentUser||{}).name || "นักเรียน"}</h1>
-          <p>{((window.pfCurrentUser||{}).grade ? "ชั้น "+window.pfCurrentUser.grade+" • " : "")}โรงเรียนสาธิตมหาวิทยาลัยศรีนครินทรวิโรฒ ปทุมวัน</p>
+          <p>{((window.pfCurrentUser||{}).grade ? "ชั้น "+window.pfCurrentUser.grade+" • " : "")}{(window.PF_SETTINGS && window.PF_SETTINGS.school_name) || "โรงเรียนสาธิตมหาวิทยาลัยศรีนครินทรวิโรฒ ปทุมวัน"}</p>
           <a>บันทึกหลักฐานจริงของการเรียนรู้ แล้วดูพัฒนาการของคุณอย่างโปร่งใส</a>
         </div>
       </div>
@@ -227,8 +236,14 @@ function StudentHome({ go, toast }) {
         <div className="row-between"><h2 className="mb-0">หลักฐานล่าสุด</h2>
           <button className="btn btn-ghost btn-sm" onClick={()=>go("portfolio")}>ดูทั้งหมด →</button>
         </div>
+        {evStats && evStats.total > 0 && (
+          <div className="muted small mt-2">ทั้งหมด {evStats.total} ชิ้น • ผ่าน {evStats.approved} • รอตรวจ {evStats.pending}{evStats.revise ? ` • ต้องปรับปรุง ${evStats.revise}` : ""}</div>
+        )}
+        {recent && recent.length === 0 && (
+          <div className="muted" style={{padding:"24px 0", textAlign:"center"}}>ยังไม่มีหลักฐาน — <a href="#" onClick={e=>{e.preventDefault(); go("upload");}}>เพิ่มหลักฐานแรก</a></div>
+        )}
         <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:14, marginTop:14}}>
-          {PORTFOLIO.slice(0,3).map(p => (
+          {(recent || PORTFOLIO.slice(0,3)).map(p => (
             <div key={p.id} className="card card-tight" style={{padding:14}}>
               <Pill kind={p.status.kind}>{p.status.label}</Pill>
               <h3 style={{margin:"8px 0 4px",fontSize:15, lineHeight:1.35}}>{p.title}</h3>
@@ -247,6 +262,17 @@ const EV_STATUS = {
   revise:   { kind:"purple", label:"🔁 ต้องปรับปรุง" },
   pending:  { kind:"amber",  label:"⌛ รอตรวจ" },
 };
+// สมรรถนะย่อย: "inquiry:1.1" → { comp, sub, label: "1.1 ความสนใจใคร่รู้" }
+function resolveSub(v) {
+  const [ck, sk] = String(v).split(":");
+  const comp = SPEC_COMPETENCIES.find(c => c.key === ck);
+  const sub = comp && (comp.subs || []).find(x => x.key === sk);
+  return sub ? { comp, sub, label: `${sub.key} ${sub.name}` } : null;
+}
+// สมรรถนะย่อยของสมรรถนะ (ชื่อเต็ม) ที่หลักฐานระบุไว้
+function subsForComp(full, subs) {
+  return (subs || []).map(resolveSub).filter(x => x && x.comp.full === full);
+}
 function mapEvidenceRow(r) {
   const evals = (r.evaluations || []).slice().sort((a,b)=> (a.created_at < b.created_at ? 1 : -1));
   const ev = evals[0];
@@ -257,6 +283,7 @@ function mapEvidenceRow(r) {
     driveLinks: (r.evidence_drive_links || []).map(l => parseDriveLink(l.url)),
     files: "",
     tags: comps.map(name => ({ l:name, k:"blue" })),
+    subs: (r.sub_competencies || []).map(resolveSub).filter(Boolean).map(x => x.label),
     status: EV_STATUS[r.status] || EV_STATUS.pending,
     note: ev ? (ev.comment ? "ความเห็น: " + ev.comment : "ประเมินแล้ว") : "รอการประเมินจากอาจารย์",
     score: ev ? ev.score : null,
@@ -341,6 +368,7 @@ function StudentPortfolio({ toast, go }) {
               </div>
               <div className="tags">
                 {p.tags.map((t,i)=> <Pill key={i} kind={t.k}>{t.l}</Pill>)}
+                {(p.subs || []).map((t,i)=> <Pill key={"s"+i} kind="purple">{t}</Pill>)}
               </div>
               <div className="status-line">
                 <Pill kind={p.status.kind}>{p.status.label}</Pill>
@@ -374,6 +402,7 @@ function StudentPortfolio({ toast, go }) {
           <div className="small muted">สมรรถนะที่เกี่ยวข้อง</div>
           <div className="tags" style={{marginTop:6}}>
             {open.tags.map((t,i)=> <Pill key={i} kind={t.k}>{t.l}</Pill>)}
+            {(open.subs || []).map((t,i)=> <Pill key={"s"+i} kind="purple">{t}</Pill>)}
           </div>
           <div className="divider-h"></div>
           <div className="small muted">ไฟล์แนบ / หลักฐาน</div>
@@ -432,6 +461,16 @@ function EvidenceByCompetency({ list, onOpen, go }) {
                       <div className="muted small">
                         {ev.length === 0 ? "ยังไม่มีหลักฐาน" : `${ev.length} ชิ้น • ผ่านแล้ว ${done}`}
                       </div>
+                      {(c.subs || []).length > 0 && (
+                        <div className="row gap-2 mt-2" style={{flexWrap:"wrap"}}>
+                          {c.subs.map(sb => {
+                            const n = ev.filter(p => (p.subs || []).some(l => l.startsWith(sb.key + " "))).length;
+                            return <span key={sb.key} className="small" title={sb.name}
+                              style={{padding:"1px 7px", borderRadius:10, background: n ? "var(--primary-soft)" : "var(--bg-soft,#f1f5f9)", color: n ? "var(--primary-2)" : "var(--ink-3)"}}>
+                              {sb.key} · {n}</span>;
+                          })}
+                        </div>
+                      )}
                     </div>
                     {go && (
                       <button className="btn btn-soft btn-sm" style={{whiteSpace:"nowrap"}}
@@ -563,13 +602,21 @@ function StudentUpload({ toast, go, assignment, preset }) {
     date: new Date().toISOString().slice(0, 10), desc: "",
     core: assignment ? (assignment.core_competencies||[]) : (presetIsCore ? [presetFull] : []),
     spec: assignment ? (assignment.spec_competencies||[]) : (presetFull && !presetIsCore ? [presetFull] : []),
+    subs: [],   // ["inquiry:1.1", ...]
     driveLinks: [],
   });
+  const toggleSub = (v) => setForm(f => ({ ...f, subs: f.subs.includes(v) ? f.subs.filter(x => x !== v) : [...f.subs, v] }));
   const [busy, setBusy] = React.useState(false);
   const upd = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const toggle = (k, v) => setForm(f => {
     const set = new Set(f[k]); set.has(v) ? set.delete(v) : set.add(v);
-    return { ...f, [k]: [...set] };
+    const next = { ...f, [k]: [...set] };
+    // ยกเลิกสมรรถนะเฉพาะ → ล้างสมรรถนะย่อยของข้อนั้นด้วย
+    if (k === "spec" && !set.has(v)) {
+      const c = SPEC_COMPETENCIES.find(x => x.full === v);
+      if (c) next.subs = f.subs.filter(s => !s.startsWith(c.key + ":"));
+    }
+    return next;
   });
 
   const submit = async (e) => {
@@ -584,7 +631,7 @@ function StudentUpload({ toast, go, assignment, preset }) {
         await window.PfEvidence.create({
           studentId: window.pfCurrentUser.id,
           title: form.title, date: form.date, kind: null,
-          core: form.core, spec: form.spec, reflection: form.desc,
+          core: form.core, spec: form.spec, subs: form.subs, reflection: form.desc,
           driveLinks: form.driveLinks.map(d => d.originalUrl || d),
           // ไม่ต้องเลือกอาจารย์ — อาจารย์ทุกคนเห็นและประเมินได้ (เก็บครูเจ้าของหัวข้อไว้อ้างอิงถ้าส่งตามหัวข้อ)
           assignedTeacherId: assignment ? (assignment.teacher_id || null) : null,
@@ -603,7 +650,7 @@ function StudentUpload({ toast, go, assignment, preset }) {
   };
 
   const coreOpts = CORE_COMPETENCIES.map(c => c.full);
-  const specOpts = SPEC_COMPETENCIES.map(c => c.full);
+
 
   return (
     <div className="page">
@@ -651,12 +698,34 @@ function StudentUpload({ toast, go, assignment, preset }) {
             </div>
             <div>
               <div className="small" style={{fontWeight:600, marginBottom:6}}>สมรรถนะเฉพาะ</div>
-              {specOpts.map(o => (
-                <label key={o} className="checkbox-row">
-                  <input type="checkbox" checked={form.spec.includes(o)} onChange={()=>toggle("spec", o)}/>
-                  <span>{o}</span>
-                </label>
-              ))}
+              {SPEC_COMPETENCIES.map(c => {
+                const on = form.spec.includes(c.full);
+                return (
+                  <div key={c.key}>
+                    <label className="checkbox-row">
+                      <input type="checkbox" checked={on} onChange={()=>toggle("spec", c.full)}/>
+                      <span>{c.full}</span>
+                    </label>
+                    {on && (c.subs || []).length > 0 && (
+                      <div style={{margin:"0 0 10px 28px"}}>
+                        <div className="muted small" style={{marginBottom:4}}>สมรรถนะย่อยที่หลักฐานนี้แสดง (เลือกได้หลายข้อ ไม่บังคับ)</div>
+                        <div className="row gap-2" style={{flexWrap:"wrap"}}>
+                          {c.subs.map(sb => {
+                            const v = `${c.key}:${sb.key}`, sel = form.subs.includes(v);
+                            return (
+                              <button key={v} type="button" className="btn btn-sm" onClick={()=>toggleSub(v)}
+                                title={sb.levels ? sb.levels[2] : ""}
+                                style={{background: sel ? "var(--primary)" : "#fff", color: sel ? "#fff" : "var(--ink)", border:"1px solid var(--line)", fontSize:12.5}}>
+                                {sel ? "✓ " : ""}{sb.key} {sb.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -680,6 +749,9 @@ function StudentUpload({ toast, go, assignment, preset }) {
 
 /* ---------- ประเมินภาพรวม: ประเมินตนเอง + ดูผลประเมินจากอาจารย์รายภาคเรียน ---------- */
 function currentTermGuess() {
+  // แอดมินกำหนดภาคเรียนปัจจุบันได้ในหน้าตั้งค่าระบบ
+  const set = (window.PF_SETTINGS || {}).current_term;
+  if (set && /^[123]\/\d{4}$/.test(set)) return set;
   const now = new Date();
   const by = now.getFullYear() + 543; // พ.ศ.
   const half = now.getMonth() >= 4 && now.getMonth() <= 9 ? "1" : "2"; // พ.ค.-ต.ค. ≈ เทอม 1
@@ -713,11 +785,66 @@ function LevelPickerRow({ label, value, onChange, disabled }) {
   );
 }
 
+// เทอมก่อนหน้า: "1/2569" → "2/2568", "2/2569" → "1/2569"
+function previousTerm(t) {
+  const m = /^([123])\/(\d{4})$/.exec((t || "").trim());
+  if (!m) return null;
+  return m[1] === "1" ? `2/${Number(m[2]) - 1}` : `1/${m[2]}`;
+}
+
+// แถวประเมินตนเอง 1 สมรรถนะ: ระดับ + เทียบเทอมก่อน + เหตุผล + หลักฐานอ้างอิง
+function SelfCompRow({ comp, level, prev, reason, refs, evidence, onLevel, onReason, onToggleRef }) {
+  const [open, setOpen] = React.useState(!!(reason || (refs && refs.length)));
+  const mine = evidence.filter(e => e.comps.includes(comp.full));
+  const delta = level && prev ? level - prev : null;
+  return (
+    <div style={{borderBottom:"1px solid var(--line)", padding:"4px 0 6px"}}>
+      <LevelPickerRow label={
+        <span>{comp.short}
+          {prev ? <span className="muted small" style={{marginLeft:6}} title="ระดับที่ประเมินตนเองเทอมก่อน">
+            (เทอมก่อน {prev}{delta ? (delta > 0 ? ` ▲${delta}` : ` ▼${-delta}`) : ""})</span> : null}
+        </span>} value={level || 0} onChange={onLevel}/>
+      <div style={{display:"flex", gap:10, alignItems:"center"}}>
+        <a href="#" className="small" onClick={e=>{e.preventDefault(); setOpen(o=>!o);}}>
+          {open ? "▾" : "▸"} เหตุผล/หลักฐาน{reason ? " ✓" : ""}{refs && refs.length ? ` · 📎${refs.length}` : ""}
+        </a>
+      </div>
+      {open && (
+        <div style={{padding:"6px 0 4px 14px"}}>
+          <textarea className="textarea" rows={2} value={reason || ""} onChange={e=>onReason(e.target.value)}
+            placeholder={`ทำไมจึงให้ระดับนี้ — ยกตัวอย่างสิ่งที่ทำได้ด้าน "${comp.short}"`}/>
+          <div className="muted small" style={{margin:"6px 0 4px"}}>หลักฐานของฉันที่ติดสมรรถนะนี้ ({mine.length}) — คลิกเพื่ออ้างอิง</div>
+          {mine.length === 0 ? <div className="muted small">ยังไม่มีหลักฐาน</div> : (
+            <div className="row gap-2" style={{flexWrap:"wrap"}}>
+              {mine.map(e => {
+                const on = (refs || []).includes(e.id);
+                return (
+                  <button key={e.id} type="button" className="btn btn-sm" onClick={()=>onToggleRef(e.id)}
+                    style={{background: on ? "var(--primary)" : "#fff", color: on ? "#fff" : "var(--ink)", border:"1px solid var(--line)", fontSize:12.5}}>
+                    {on ? "✓ " : ""}{e.title}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StudentTermReview({ toast }) {
   const backend = !!(window.PfSelfAssessments && window.PF_SUPABASE_READY && window.pfCurrentUser);
   const [term, setTerm] = React.useState(currentTermGuess());
   const [selfLevels, setSelfLevels] = React.useState({});
   const [selfNote, setSelfNote] = React.useState("");
+  const [reasons, setReasons] = React.useState({});
+  const [refs, setRefs] = React.useState({});
+  const [goals, setGoals] = React.useState("");
+  const [prevLevels, setPrevLevels] = React.useState({});
+  const [parentRows, setParentRows] = React.useState([]);
+  const [evidence, setEvidence] = React.useState([]);
+  const [updatedAt, setUpdatedAt] = React.useState(null);
   const [teacherEval, setTeacherEval] = React.useState(null);
   const [loading, setLoading] = React.useState(backend);
   const [busy, setBusy] = React.useState(false);
@@ -725,13 +852,26 @@ function StudentTermReview({ toast }) {
   const load = React.useCallback(async (t) => {
     if (!backend) { setLoading(false); return; }
     setLoading(true);
+    const me = window.pfCurrentUser.id;
     try {
-      const [mine, te] = await Promise.all([
-        window.PfSelfAssessments.get(window.pfCurrentUser.id, t),
-        window.PfTermEvaluations.get(window.pfCurrentUser.id, t),
+      const [mine, te, allMine, parents, ev] = await Promise.all([
+        window.PfSelfAssessments.get(me, t),
+        window.PfTermEvaluations.get(me, t),
+        window.PfSelfAssessments.listMine(me).catch(() => []),
+        window.PfParentAssessments ? window.PfParentAssessments.listByStudent(me).catch(() => []) : Promise.resolve([]),
+        window.PfEvidence ? window.PfEvidence.listMine(me).catch(() => []) : Promise.resolve([]),
       ]);
       setSelfLevels((mine && mine.levels) || {});
       setSelfNote((mine && mine.note) || "");
+      setReasons((mine && mine.reasons) || {});
+      setRefs((mine && mine.evidence_refs) || {});
+      setGoals((mine && mine.goals) || "");
+      setUpdatedAt((mine && mine.updated_at) || null);
+      const pt = previousTerm(t);
+      const prev = (allMine || []).find(r => r.term === pt);
+      setPrevLevels((prev && prev.levels) || {});
+      setParentRows((parents || []).filter(r => r.term === t));
+      setEvidence((ev || []).map(r => ({ id: r.id, title: r.title, comps: [...(r.core_competencies||[]), ...(r.spec_competencies||[])] })));
       setTeacherEval(te || null);
     } catch (e) { toast("โหลดข้อมูลไม่สำเร็จ: " + (e.message || e)); }
     finally { setLoading(false); }
@@ -740,31 +880,54 @@ function StudentTermReview({ toast }) {
   React.useEffect(() => { load(term); }, [term, load]);
 
   const setLevel = (key, v) => setSelfLevels(s => ({ ...s, [key]: v }));
+  const setReason = (key, v) => setReasons(s => ({ ...s, [key]: v }));
+  const toggleRef = (key, id) => setRefs(s => {
+    const cur = s[key] || [];
+    return { ...s, [key]: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] };
+  });
+
+  const allComps = [...CORE_COMPETENCIES, ...SPEC_COMPETENCIES];
+  const ratedCount = allComps.filter(c => selfLevels[c.key]).length;
 
   const save = async () => {
     if (!backend) { toast("บันทึกได้เมื่อเชื่อมฐานข้อมูลแล้ว"); return; }
     if (!term.trim()) { toast("กรุณาระบุภาคเรียน"); return; }
+    if (ratedCount === 0) { toast("เลือกระดับอย่างน้อย 1 สมรรถนะ"); return; }
+    // เก็บเฉพาะเหตุผล/หลักฐานที่ไม่ว่าง
+    const cleanReasons = {}, cleanRefs = {};
+    Object.entries(reasons).forEach(([k, v]) => { if (v && v.trim()) cleanReasons[k] = v.trim(); });
+    Object.entries(refs).forEach(([k, v]) => { if (v && v.length) cleanRefs[k] = v; });
     setBusy(true);
     try {
       await window.PfSelfAssessments.save({
         studentId: window.pfCurrentUser.id, term: term.trim(),
-        levels: selfLevels, note: selfNote,
+        levels: selfLevels, note: selfNote, reasons: cleanReasons, evidenceRefs: cleanRefs, goals: goals.trim(),
       });
-      toast("บันทึกการประเมินตนเองเรียบร้อย");
-    } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.message || e)); }
+      setUpdatedAt(new Date().toISOString());
+      toast(ratedCount < allComps.length
+        ? `บันทึกแล้ว (ประเมิน ${ratedCount}/${allComps.length} สมรรถนะ)`
+        : "บันทึกการประเมินตนเองเรียบร้อย");
+    } catch (e) {
+      const msg = (e.message || String(e));
+      toast("บันทึกไม่สำเร็จ: " + msg + (/reasons|evidence_refs|goals/.test(msg) ? " — ต้องรัน migration 20261212 ก่อน" : ""));
+    }
     finally { setBusy(false); }
   };
 
-  const allComps = [...CORE_COMPETENCIES, ...SPEC_COMPETENCIES];
   const teacherLevels = (teacherEval && teacherEval.levels) || {};
   const evidenceList = (teacherEval && teacherEval.term_evaluation_evidence) || [];
+  const parentAvg = (key) => {
+    const vs = parentRows.map(r => (r.levels || {})[key]).filter(Boolean);
+    return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
+  };
+  const hasCompare = teacherEval || parentRows.length > 0 || Object.keys(prevLevels).length > 0;
 
   return (
     <div className="page">
       <div className="row-between" style={{marginBottom:18, flexWrap:"wrap", gap:10}}>
         <div>
           <h2 className="mb-0" style={{fontSize:22}}>ประเมินภาพรวม</h2>
-          <div className="muted small">ประเมินตนเอง และดูผลประเมินสมรรถนะภาพรวมจากอาจารย์รายภาคเรียน</div>
+          <div className="muted small">ประเมินตนเอง พร้อมเหตุผลและหลักฐาน แล้วเทียบกับผู้ปกครองและอาจารย์รายภาคเรียน</div>
         </div>
         <div className="field" style={{margin:0}}>
           <label className="small muted">ภาคเรียน</label>
@@ -774,19 +937,32 @@ function StudentTermReview({ toast }) {
 
       {loading ? (
         <div className="card muted" style={{textAlign:"center", padding:40}}>กำลังโหลด…</div>
-      ) : (
+      ) : (<>
       <div className="two-col">
         <div className="card">
-          <h3 style={{marginTop:0}}>ประเมินตนเอง</h3>
-          <div className="muted small" style={{marginBottom:6}}>สมรรถนะหลัก</div>
-          {CORE_COMPETENCIES.map(c => (
-            <LevelPickerRow key={c.key} label={c.short} value={selfLevels[c.key] || 0} onChange={v=>setLevel(c.key, v)}/>
-          ))}
-          <div className="muted small mt-4" style={{marginBottom:6}}>สมรรถนะเฉพาะวิชาเอก</div>
-          {SPEC_COMPETENCIES.map(c => (
-            <LevelPickerRow key={c.key} label={c.short} value={selfLevels[c.key] || 0} onChange={v=>setLevel(c.key, v)}/>
+          <div className="row-between" style={{alignItems:"baseline"}}>
+            <h3 style={{marginTop:0}}>ประเมินตนเอง</h3>
+            <span className="small muted">ประเมินแล้ว <b>{ratedCount}/{allComps.length}</b></span>
+          </div>
+          <div style={{height:6, background:"var(--line)", borderRadius:4, overflow:"hidden", marginBottom:10}}>
+            <div style={{width:`${ratedCount / allComps.length * 100}%`, height:"100%", background:"var(--primary)"}}></div>
+          </div>
+          {[["สมรรถนะหลัก", CORE_COMPETENCIES], ["สมรรถนะเฉพาะวิชาเอก", SPEC_COMPETENCIES]].map(([title, comps], gi) => (
+            <React.Fragment key={title}>
+              <div className={"muted small" + (gi ? " mt-4" : "")} style={{marginBottom:2, fontWeight:600}}>{title}</div>
+              {comps.map(c => (
+                <SelfCompRow key={c.key} comp={c} level={selfLevels[c.key]} prev={prevLevels[c.key]}
+                  reason={reasons[c.key]} refs={refs[c.key]} evidence={evidence}
+                  onLevel={v=>setLevel(c.key, v)} onReason={v=>setReason(c.key, v)} onToggleRef={id=>toggleRef(c.key, id)}/>
+              ))}
+            </React.Fragment>
           ))}
           <div className="field mt-4">
+            <label>🎯 เป้าหมายภาคเรียนถัดไป</label>
+            <textarea className="textarea" rows={3} value={goals} onChange={e=>setGoals(e.target.value)}
+              placeholder="อยากพัฒนาสมรรถนะข้อใด จะทำอะไร เช่น เข้าร่วมค่าย/โครงงาน ฝึกนำเสนอ…"/>
+          </div>
+          <div className="field">
             <label>บันทึกเพิ่มเติม</label>
             <textarea className="textarea" value={selfNote} onChange={e=>setSelfNote(e.target.value)}
               placeholder="สะท้อนการเรียนรู้ของตนเองในภาคเรียนนี้"/>
@@ -794,6 +970,7 @@ function StudentTermReview({ toast }) {
           <button className="btn btn-primary btn-block mt-3" onClick={save} disabled={busy}>
             {busy ? "กำลังบันทึก…" : "บันทึกการประเมินตนเอง"}
           </button>
+          {updatedAt && <div className="muted small mt-2" style={{textAlign:"center"}}>บันทึกล่าสุด {new Date(updatedAt).toLocaleString("th-TH")}</div>}
         </div>
 
         <div className="card">
@@ -837,7 +1014,38 @@ function StudentTermReview({ toast }) {
           )}
         </div>
       </div>
+
+      {hasCompare && (
+        <div className="card mt-5">
+          <h3 style={{marginTop:0}}>เปรียบเทียบมุมมอง — ภาคเรียน {term}</h3>
+          <div className="muted small" style={{marginBottom:10}}>⚠️ = ระดับที่ประเมินตนเองต่างจากอาจารย์ตั้งแต่ 2 ระดับ ลองทบทวนเหตุผลและหลักฐานของข้อนั้น</div>
+          <div style={{overflowX:"auto"}}>
+            <table className="table">
+              <thead><tr>
+                <th>สมรรถนะ</th><th style={{textAlign:"center"}}>ตนเอง</th><th style={{textAlign:"center"}}>เทอมก่อน ({previousTerm(term) || "—"})</th>
+                <th style={{textAlign:"center"}}>ผู้ปกครอง</th><th style={{textAlign:"center"}}>อาจารย์</th><th></th>
+              </tr></thead>
+              <tbody>
+                {allComps.map(c => {
+                  const me = selfLevels[c.key], pv = prevLevels[c.key], pa = parentAvg(c.key), t = teacherLevels[c.key];
+                  const gap = me && t && Math.abs(me - t) >= 2;
+                  return (
+                    <tr key={c.key}>
+                      <td>{c.short}</td>
+                      <td className="mono" style={{textAlign:"center", fontWeight:600}}>{me || "—"}</td>
+                      <td className="mono" style={{textAlign:"center"}}>{pv || "—"}</td>
+                      <td className="mono" style={{textAlign:"center"}}>{pa != null ? (Number.isInteger(pa) ? pa : pa.toFixed(1)) : "—"}</td>
+                      <td className="mono" style={{textAlign:"center"}}>{t || "—"}</td>
+                      <td className="small">{gap ? (me > t ? "⚠️ ตนเองสูงกว่า" : "⚠️ ตนเองต่ำกว่า") : ""}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
+      </>)}
     </div>
   );
 }
@@ -1402,7 +1610,14 @@ function StudentProfile({ toast, onLogout }) {
   const backend = !!(window.PfUsers && window.PF_SUPABASE_READY && window.pfCurrentUser);
   const [u, setU] = React.useState(currentProfile());
   const [busy, setBusy] = React.useState(false);
+  const [stats, setStats] = React.useState(null);
   const upd = (k, v) => setU(s => ({ ...s, [k]: v }));
+  React.useEffect(() => {
+    if (!backend || !window.PfEvidence || !window.PfStats) return;
+    window.PfEvidence.listMine(window.pfCurrentUser.id)
+      .then(rows => setStats(window.PfStats.summarize(rows || [])))
+      .catch(() => {});
+  }, [backend]);
 
   const save = async () => {
     if (!backend) { toast("บันทึกได้เมื่อเชื่อมฐานข้อมูลแล้ว"); return; }
@@ -1468,10 +1683,10 @@ function StudentProfile({ toast, onLogout }) {
           <div className="card">
             <h3>สถิติการใช้งาน</h3>
             <div className="stat-grid">
-              <div className="stat stat-blue"><div className="num">—</div><div className="lbl">หลักฐานทั้งหมด</div></div>
-              <div className="stat stat-green"><div className="num">—</div><div className="lbl">ผ่านการประเมิน</div></div>
-              <div className="stat stat-amber"><div className="num">—</div><div className="lbl">รอการตรวจ</div></div>
-              <div className="stat stat-purple"><div className="num">—</div><div className="lbl">คะแนนเฉลี่ย</div></div>
+              <div className="stat stat-blue"><div className="num">{stats ? stats.total : "—"}</div><div className="lbl">หลักฐานทั้งหมด</div></div>
+              <div className="stat stat-green"><div className="num">{stats ? stats.approved : "—"}</div><div className="lbl">ผ่านการประเมิน</div></div>
+              <div className="stat stat-amber"><div className="num">{stats ? stats.pending : "—"}</div><div className="lbl">รอการตรวจ</div></div>
+              <div className="stat stat-purple"><div className="num">{stats && stats.avgScore != null ? stats.avgScore.toFixed(2) : "—"}</div><div className="lbl">คะแนนเฉลี่ย</div></div>
             </div>
           </div>
 

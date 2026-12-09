@@ -20,6 +20,7 @@ const HISTORY = [];
 /* ---------- Teacher Home / Dashboard ---------- */
 function TeacherHome({ go }) {
   const u = window.pfCurrentUser || {};
+  const st = useTeacherStats();
   return (
     <div className="page">
       <div className="hero">
@@ -32,17 +33,34 @@ function TeacherHome({ go }) {
       </div>
 
       <div className="stat-grid mt-5" style={{gridTemplateColumns:"repeat(4,1fr)"}}>
-        <div className="stat stat-blue"><div className="num">—</div><div className="lbl">นักเรียนในที่ปรึกษา</div></div>
-        <div className="stat stat-amber"><div className="num">—</div><div className="lbl">หลักฐานรอตรวจ</div></div>
-        <div className="stat stat-green"><div className="num">—</div><div className="lbl">ประเมินแล้ว (เทอมนี้)</div></div>
-        <div className="stat stat-purple"><div className="num">—</div><div className="lbl">คะแนนเฉลี่ยห้อง</div></div>
+        <div className="stat stat-blue" title={st && st.advisees == null ? "ตั้งห้องที่ปรึกษาในหน้าโปรไฟล์" : ""}>
+          <div className="num">{st ? (st.advisees ?? "—") : "—"}</div>
+          <div className="lbl">นักเรียนในที่ปรึกษา{st && st.advisees == null ? " (ตั้งในโปรไฟล์)" : ""}</div></div>
+        <div className="stat stat-amber"><div className="num">{st ? st.pending : "—"}</div><div className="lbl">หลักฐานรอตรวจ</div></div>
+        <div className="stat stat-green"><div className="num">{st ? st.myTermEvals : "—"}</div><div className="lbl">ประเมินรายเทอมแล้ว ({st ? st.term : "เทอมนี้"})</div></div>
+        <div className="stat stat-purple"><div className="num">{st ? fmtNum(st.avgGiven, 2) : "—"}</div><div className="lbl">คะแนนเฉลี่ยที่ฉันให้</div></div>
       </div>
 
       <div className="card mt-5">
         <div className="row-between"><h2 className="mb-0">รายการรอตรวจ</h2>
           <button className="btn btn-ghost btn-sm" onClick={()=>go("t-review")}>ดูทั้งหมด →</button>
         </div>
-        <div className="muted" style={{padding:"30px 0",textAlign:"center"}}>ยังไม่มีหลักฐานที่รอการประเมิน</div>
+        {!st || st.pendingRows.length === 0 ? (
+          <div className="muted" style={{padding:"30px 0",textAlign:"center"}}>{st ? "ยังไม่มีหลักฐานที่รอการประเมิน" : "กำลังโหลด…"}</div>
+        ) : (
+          <div style={{display:"flex", flexDirection:"column", gap:8, marginTop:12}}>
+            {st.pendingRows.map(r => (
+              <div key={r.id} className="row-between" style={{padding:"10px 12px", background:"var(--bg-soft,#f8fafc)", borderRadius:8, cursor:"pointer"}} onClick={()=>go("t-review")}>
+                <div>
+                  <div style={{fontWeight:600}}>{r.title}</div>
+                  <div className="muted small">{(r.student && r.student.name) || "—"}{r.student && r.student.grade ? " • " + r.student.grade : ""} • ส่ง {new Date(r.created_at).toLocaleDateString("th-TH")}</div>
+                </div>
+                <Pill kind="amber">⌛ รอตรวจ</Pill>
+              </div>
+            ))}
+            {st.pending > st.pendingRows.length && <div className="muted small" style={{textAlign:"center"}}>และอีก {st.pending - st.pendingRows.length} รายการ</div>}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -281,6 +299,7 @@ function TeacherReview({ toast }) {
     sub: r.created_at ? new Date(r.created_at).toLocaleDateString("th-TH") : "—",
     desc: r.reflection || "",
     comps: [...(r.core_competencies||[]), ...(r.spec_competencies||[])],
+    subs: r.sub_competencies || [],
     files: [],
     date: r.date || "—",
     driveLinks: (r.evidence_drive_links || []).map(l => parseDriveLink(l.url)),
@@ -380,6 +399,7 @@ function TeacherReview({ toast }) {
               <p className="muted" style={{margin:"6px 0 4px"}}>{r.desc}</p>
               <div className="tags">
                 {r.comps.map((c,i)=> <Pill key={i} kind="blue">{c}</Pill>)}
+                {(r.subs || []).map(resolveSub).filter(Boolean).map((x,i)=> <Pill key={"s"+i} kind="purple">{x.label}</Pill>)}
               </div>
               <div className="status-line">
                 <span>📅 {r.date}</span>
@@ -419,8 +439,14 @@ function TeacherReview({ toast }) {
             {LEVEL_NAMES.map(l => <span key={l.n} style={{marginRight:12}}><b style={{color:l.color}}>{l.short}</b> {l.label}</span>)}
           </div>
           {open.comps.map((c) => (
-            <div key={c} className="row-between" style={{padding:"6px 0"}}>
-              <span>{c}</span>
+            <div key={c} className="row-between" style={{padding:"6px 0", alignItems:"flex-start"}}>
+              <span>{c}
+                {subsForComp(c, open.subs).map(x => (
+                  <div key={x.sub.key} className="small" style={{color:"var(--ink-3)", marginTop:2}}>
+                    ↳ <b>{x.label}</b>{eval_.levels[c] && x.sub.levels ? ` — ระดับ ${eval_.levels[c]}: ${x.sub.levels[eval_.levels[c]-1]}` : ""}
+                  </div>
+                ))}
+              </span>
               <div className="row gap-2">
                 {[1,2,3,4,5].map(v => (
                   <button key={v}
@@ -993,28 +1019,100 @@ function TeacherAnnounce({ toast }) {
 }
 
 /* ---------- Teacher Profile ---------- */
+// ห้องที่ปรึกษา: "5/153, 5/154" → ["5/153","5/154"]
+function parseClasses(txt) {
+  return (txt || "").split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+}
+// สถิติของอาจารย์คนนี้ (ใช้ทั้งหน้าแรกและโปรไฟล์)
+function useTeacherStats() {
+  const me = window.pfCurrentUser || {};
+  const [st, setSt] = React.useState(null);
+  const load = React.useCallback(async () => {
+    if (!window.PF_SUPABASE_READY || !window.PfStats || !me.id) return;
+    try {
+      const term = currentTermGuess();
+      const [ev, users, termRows] = await Promise.all([
+        window.PfStats.evidenceAll(),
+        window.PfUsers.list(),
+        window.PfTermEvaluations.listByTerm ? window.PfTermEvaluations.listByTerm(term) : Promise.resolve([]),
+      ]);
+      const classes = parseClasses(me.advisor_classes);
+      const students = (users || []).filter(u => u.role === "student");
+      const advisees = classes.length ? students.filter(u => classes.includes((u.grade || "").trim())) : [];
+      const myScores = [];
+      ev.forEach(r => (r.evaluations || []).forEach(e => { if (e.evaluator_id === me.id && e.score != null) myScores.push(Number(e.score)); }));
+      const pendingRows = ev.filter(r => r.status === "pending");
+      setSt({
+        term,
+        advisees: classes.length ? advisees.length : null,
+        pending: pendingRows.length,
+        pendingRows: pendingRows.slice(0, 5),
+        myEvidenceEvals: myScores.length,
+        myTermEvals: (termRows || []).filter(r => r.evaluator_id === me.id).length,
+        avgGiven: myScores.length ? myScores.reduce((a, b) => a + b, 0) / myScores.length : null,
+        students: students.length,
+      });
+    } catch (e) { setSt(null); }
+  }, [me.id, me.advisor_classes]);
+  React.useEffect(() => { load(); }, [load]);
+  return st;
+}
+const fmtNum = (v, d = 0) => (v === null || v === undefined) ? "—" : Number(v).toFixed(d);
+
 function TeacherProfile({ toast, onLogout }) {
   const cur = window.pfCurrentUser || {};
+  const backend = !!(window.PfUsers && window.PF_SUPABASE_READY && cur.id);
   const [u, setU] = React.useState({
-    staffId: cur.id || "", name: cur.name || "", dept: cur.dept || "",
-    email: cur.email || "", phone: "", classes: "",
+    name: cur.name || "", staffCode: cur.student_code || "", dept: cur.grade || "",
+    phone: cur.phone || "", classes: cur.advisor_classes || "",
   });
+  const [busy, setBusy] = React.useState(false);
   const upd = (k, v) => setU(s => ({ ...s, [k]: v }));
+  const st = useTeacherStats();
+
+  const save = async () => {
+    if (!backend) { toast("บันทึกได้เมื่อเชื่อมฐานข้อมูลแล้ว"); return; }
+    if (!u.name.trim()) { toast("ชื่อห้ามว่าง"); return; }
+    const fields = {
+      name: u.name.trim(),
+      student_code: u.staffCode.trim() || null,
+      grade: u.dept.trim() || null,
+      phone: u.phone.trim() || null,
+      advisor_classes: parseClasses(u.classes).join(", ") || null,
+    };
+    setBusy(true);
+    try {
+      await window.PfUsers.update(cur.id, fields);
+      Object.assign(window.pfCurrentUser, fields);
+      setU(s => ({ ...s, classes: fields.advisor_classes || "" }));
+      toast("บันทึกข้อมูลโปรไฟล์เรียบร้อย");
+    } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.message || e)); }
+    finally { setBusy(false); }
+  };
+
   return (
     <div className="page">
       <h2 style={{fontSize:22}}>โปรไฟล์ของฉัน</h2>
       <div className="profile-grid">
         <div className="card profile-card">
           <div className="avatar-lg" style={{background:"linear-gradient(135deg,#22d3ee,#3b82f6)"}}>👨‍🏫</div>
-          <h2>{u.name}</h2>
-          <div className="role">อาจารย์ผู้ประเมิน · {u.dept}</div>
+          <h2>{u.name || "—"}</h2>
+          <div className="role">อาจารย์ผู้ประเมิน{u.dept ? " · " + u.dept : ""}</div>
 
-          <div className="field mt-5" style={{textAlign:"left"}}><label>รหัสบุคลากร</label><input className="input" value={u.staffId} onChange={e=>upd("staffId", e.target.value)}/></div>
-          <div className="field" style={{textAlign:"left"}}><label>กลุ่มสาระ</label><input className="input" value={u.dept} onChange={e=>upd("dept", e.target.value)}/></div>
-          <div className="field" style={{textAlign:"left"}}><label>อีเมล</label><input className="input" value={u.email} onChange={e=>upd("email", e.target.value)}/></div>
-          <div className="field" style={{textAlign:"left"}}><label>เบอร์โทรศัพท์</label><input className="input" value={u.phone} onChange={e=>upd("phone", e.target.value)}/></div>
-          <div className="field" style={{textAlign:"left"}}><label>ห้องที่ปรึกษา</label><input className="input" value={u.classes} onChange={e=>upd("classes", e.target.value)}/></div>
-          <button className="btn btn-primary btn-block" onClick={()=>toast("บันทึกข้อมูลเรียบร้อย")}>บันทึกการเปลี่ยนแปลง</button>
+          <div className="field mt-5" style={{textAlign:"left"}}><label>ชื่อ-นามสกุล</label>
+            <input className="input" value={u.name} onChange={e=>upd("name", e.target.value)}/></div>
+          <div className="field" style={{textAlign:"left"}}><label>รหัสบุคลากร</label>
+            <input className="input mono" value={u.staffCode} onChange={e=>upd("staffCode", e.target.value)} placeholder="เช่น T-0238"/></div>
+          <div className="field" style={{textAlign:"left"}}><label>กลุ่มสาระ/สังกัด</label>
+            <input className="input" value={u.dept} onChange={e=>upd("dept", e.target.value)} placeholder="เช่น วิทยาศาสตร์"/></div>
+          <div className="field" style={{textAlign:"left"}}><label>อีเมล <span className="muted small">(ใช้ล็อกอิน แก้ที่นี่ไม่ได้)</span></label>
+            <input className="input" value={cur.email || ""} disabled style={{background:"var(--bg-soft, #f1f5f9)", cursor:"not-allowed"}}/></div>
+          <div className="field" style={{textAlign:"left"}}><label>เบอร์โทรศัพท์</label>
+            <input className="input" value={u.phone} onChange={e=>upd("phone", e.target.value)} placeholder="เช่น 081-234-5678"/></div>
+          <div className="field" style={{textAlign:"left"}}><label>ห้องที่ปรึกษา</label>
+            <input className="input mono" value={u.classes} onChange={e=>upd("classes", e.target.value)} placeholder="เช่น 5/153, 5/154"/>
+            <div className="muted small" style={{marginTop:4}}>พิมพ์ให้ตรงกับช่อง "ชั้น" ของนักเรียน คั่นหลายห้องด้วย , — ใช้นับ "นักเรียนในที่ปรึกษา"</div></div>
+          <button className="btn btn-primary btn-block" onClick={save} disabled={busy}>{busy ? "กำลังบันทึก…" : "บันทึกการเปลี่ยนแปลง"}</button>
           <button className="btn btn-danger btn-block mt-3" onClick={onLogout}>ออกจากระบบ</button>
         </div>
 
@@ -1022,17 +1120,12 @@ function TeacherProfile({ toast, onLogout }) {
           <div className="card">
             <h3>สถิติการประเมิน</h3>
             <div className="stat-grid">
-              <div className="stat stat-blue"><div className="num">—</div><div className="lbl">ประเมินแล้วเทอมนี้</div></div>
-              <div className="stat stat-amber"><div className="num">—</div><div className="lbl">รอประเมิน</div></div>
-              <div className="stat stat-green"><div className="num">—</div><div className="lbl">นักเรียนในที่ปรึกษา</div></div>
-              <div className="stat stat-purple"><div className="num">—</div><div className="lbl">คะแนนเฉลี่ยที่ให้</div></div>
+              <div className="stat stat-blue"><div className="num">{st ? st.myEvidenceEvals : "—"}</div><div className="lbl">หลักฐานที่ฉันประเมิน</div></div>
+              <div className="stat stat-amber"><div className="num">{st ? st.pending : "—"}</div><div className="lbl">หลักฐานรอตรวจ (ทั้งระบบ)</div></div>
+              <div className="stat stat-green"><div className="num">{st ? (st.advisees ?? "—") : "—"}</div><div className="lbl">นักเรียนในที่ปรึกษา</div></div>
+              <div className="stat stat-purple"><div className="num">{st ? fmtNum(st.avgGiven, 2) : "—"}</div><div className="lbl">คะแนนเฉลี่ยที่ฉันให้</div></div>
             </div>
-          </div>
-          <div className="card mt-4">
-            <h3>การตั้งค่าการประเมิน</h3>
-            <div className="checkbox-row"><input type="checkbox" defaultChecked/><span>แจ้งเตือนเมื่อมีหลักฐานใหม่</span></div>
-            <div className="checkbox-row"><input type="checkbox" defaultChecked/><span>สรุปรายสัปดาห์ทางอีเมล</span></div>
-            <div className="checkbox-row"><input type="checkbox"/><span>อนุญาตให้นักเรียนนัดออนไลน์</span></div>
+            {st && <div className="muted small mt-3">ประเมินภาพรวมรายเทอม {st.term} แล้ว {st.myTermEvals} คน</div>}
           </div>
           <ChangePasswordCard toast={toast}/>
         </div>
