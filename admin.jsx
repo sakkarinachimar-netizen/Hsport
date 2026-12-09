@@ -995,6 +995,142 @@ function AdminSettings({ toast, onLogout }) {
           </div>
         </div>
       </div>
+
+      <AdminEnglishExamTypes toast={toast}/>
+    </div>
+  );
+}
+
+/* ---------- ตั้งค่าประเภทข้อสอบภาษาอังกฤษ ---------- */
+function AdminEnglishExamTypes({ toast }) {
+  const backend = !!(window.PfEnglishExamTypes && window.PF_SUPABASE_READY);
+  const [rows, setRows] = React.useState([]);
+  const [loading, setLoading] = React.useState(backend);
+  const [ready, setReady] = React.useState(true); // false = ยังไม่ได้รัน migration
+  const [edit, setEdit] = React.useState(null);    // { isNew, key, label, max, step, hint, student_editable, active, sort }
+  const [busy, setBusy] = React.useState(false);
+
+  const load = React.useCallback(async () => {
+    if (!backend) { setLoading(false); return; }
+    setLoading(true);
+    try {
+      const data = await window.PfEnglishExamTypes.list();
+      setRows(data || []); setReady(true);
+      await window.applyEnglishExamTypes();
+    } catch (e) { setReady(false); }
+    finally { setLoading(false); }
+  }, [backend]);
+  React.useEffect(() => { load(); }, [load]);
+
+  const save = async (t, msg) => {
+    setBusy(true);
+    try { await window.PfEnglishExamTypes.save(t); toast(msg || "บันทึกเรียบร้อย"); await load(); return true; }
+    catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.message || e)); return false; }
+    finally { setBusy(false); }
+  };
+  const toggle = (t, field) => save({ ...t, [field]: !t[field] },
+    field === "student_editable"
+      ? (!t.student_editable ? `เปิดให้นักเรียนกรอก ${t.label} แล้ว` : `ปิดไม่ให้นักเรียนกรอก ${t.label} แล้ว`)
+      : (!t.active ? `เปิดใช้งาน ${t.label} แล้ว` : `ปิดใช้งาน ${t.label} แล้ว`));
+
+  const submitEdit = async () => {
+    const t = edit;
+    const key = (t.key || "").trim().toLowerCase();
+    if (!t.label.trim()) { toast("กรอกชื่อข้อสอบ"); return; }
+    if (!/^[a-z0-9_-]+$/.test(key)) { toast("รหัสใช้ได้เฉพาะ a-z 0-9 _ -"); return; }
+    if (t.isNew && rows.some(r => r.key === key)) { toast("รหัสนี้มีอยู่แล้ว"); return; }
+    if (!(+t.max > 0)) { toast("คะแนนเต็มต้องมากกว่า 0"); return; }
+    if (!(+t.step > 0)) { toast("ขั้นคะแนนต้องมากกว่า 0"); return; }
+    const ok = await save({ ...t, key, label: t.label.trim() }, t.isNew ? `เพิ่ม ${t.label.trim()} แล้ว` : "บันทึกเรียบร้อย");
+    if (ok) setEdit(null);
+  };
+  const remove = async (t) => {
+    if (!window.confirm(`ลบประเภทข้อสอบ "${t.label}"?`)) return;
+    setBusy(true);
+    try { await window.PfEnglishExamTypes.remove(t.key); toast(`ลบ ${t.label} แล้ว`); await load(); }
+    catch (e) { toast(e.message || String(e)); }
+    finally { setBusy(false); }
+  };
+  const openNew = () => setEdit({ isNew:true, key:"", label:"", max:100, step:1, hint:"", student_editable:true, active:true,
+    sort: (rows.reduce((m, r) => Math.max(m, r.sort || 0), 0) + 1) });
+
+  if (!backend) return null;
+  const Switch = ({ on, onClick, label }) => (
+    <button type="button" className="btn btn-sm" disabled={busy} onClick={onClick} title={label}
+      style={{minWidth:84, background: on ? "#dcfce7" : "var(--bg-soft)", color: on ? "#15803d" : "var(--ink-3, #64748b)", border:"1px solid var(--line)"}}>
+      {on ? "✓ เปิด" : "ปิด"}
+    </button>
+  );
+
+  return (
+    <div className="card mt-5" style={{padding:0, overflow:"hidden"}}>
+      <div className="row-between" style={{padding:"18px 20px 10px", flexWrap:"wrap", gap:10}}>
+        <div>
+          <h3 style={{margin:0}}>🎓 ข้อสอบภาษาอังกฤษที่ให้กรอก</h3>
+          <div className="muted small">กำหนดประเภทข้อสอบ ช่วงคะแนน และเลือกว่านักเรียนกรอกคะแนนเองได้หรือไม่ — หน้าของนักเรียนจะแสดงตามนี้</div>
+        </div>
+        <button className="btn btn-primary btn-sm" onClick={openNew} disabled={!ready}><Icons.plus/> เพิ่มประเภทข้อสอบ</button>
+      </div>
+      {!ready ? (
+        <div className="muted small" style={{padding:"0 20px 20px"}}>
+          ยังไม่ได้ตั้งค่าฐานข้อมูล — รัน <span className="mono">migrations/20261210_english_exam_types.sql</span> ใน Supabase SQL Editor ก่อน
+        </div>
+      ) : (
+      <table className="table">
+        <thead><tr><th>ชื่อข้อสอบ</th><th>รหัส</th><th>คะแนนเต็ม</th><th>ขั้นคะแนน</th><th>นักเรียนกรอกเอง</th><th>ใช้งาน</th><th className="text-right">จัดการ</th></tr></thead>
+        <tbody>
+          {loading ? (
+            <tr><td colSpan={7} className="muted" style={{padding:20, textAlign:"center"}}>กำลังโหลด…</td></tr>
+          ) : rows.length === 0 ? (
+            <tr><td colSpan={7} className="muted" style={{padding:20, textAlign:"center"}}>ยังไม่มีประเภทข้อสอบ</td></tr>
+          ) : rows.map(t => (
+            <tr key={t.key} style={{opacity: t.active ? 1 : .55}}>
+              <td><b>{t.label}</b>{t.hint ? <div className="muted small">{t.hint}</div> : null}</td>
+              <td className="mono small">{t.key}</td>
+              <td className="mono">{Number(t.max)}</td>
+              <td className="mono">{Number(t.step)}</td>
+              <td><Switch on={t.student_editable} onClick={()=>toggle(t, "student_editable")} label="ให้นักเรียนกรอกคะแนนประเภทนี้เอง"/></td>
+              <td><Switch on={t.active} onClick={()=>toggle(t, "active")} label="แสดงเป็นตัวเลือกตอนเพิ่มผลสอบ"/></td>
+              <td className="text-right">
+                <div className="row gap-2" style={{justifyContent:"flex-end"}}>
+                  <button className="btn btn-ghost btn-sm" onClick={()=>setEdit({ ...t, isNew:false, hint:t.hint || "" })}>แก้ไข</button>
+                  <button className="btn btn-ghost btn-sm" style={{color:"#dc2626"}} onClick={()=>remove(t)} disabled={busy}>ลบ</button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      )}
+
+      {edit && (
+        <Modal title={edit.isNew ? "เพิ่มประเภทข้อสอบ" : `แก้ไข ${edit.label}`} onClose={()=>setEdit(null)} width={520}
+          footer={<>
+            <button className="btn btn-ghost" onClick={()=>setEdit(null)}>ยกเลิก</button>
+            <button className="btn btn-primary" onClick={submitEdit} disabled={busy}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button>
+          </>}>
+          <div className="row gap-4">
+            <div className="field" style={{flex:2}}><label>ชื่อข้อสอบ</label>
+              <input className="input" value={edit.label} onChange={e=>setEdit(s=>({ ...s, label:e.target.value }))} placeholder="เช่น TOEIC"/></div>
+            <div className="field" style={{flex:1}}><label>รหัส (อังกฤษ)</label>
+              <input className="input mono" value={edit.key} disabled={!edit.isNew}
+                onChange={e=>setEdit(s=>({ ...s, key:e.target.value }))} placeholder="toeic"/></div>
+          </div>
+          <div className="row gap-4">
+            <div className="field" style={{flex:1}}><label>คะแนนเต็ม</label>
+              <input className="input mono" type="number" min="0" value={edit.max} onChange={e=>setEdit(s=>({ ...s, max:e.target.value }))}/></div>
+            <div className="field" style={{flex:1}}><label>ขั้นคะแนน</label>
+              <input className="input mono" type="number" min="0" step="any" value={edit.step} onChange={e=>setEdit(s=>({ ...s, step:e.target.value }))}/></div>
+            <div className="field" style={{flex:1}}><label>ลำดับ</label>
+              <input className="input mono" type="number" value={edit.sort} onChange={e=>setEdit(s=>({ ...s, sort:e.target.value }))}/></div>
+          </div>
+          <div className="field"><label>คำอธิบายช่วงคะแนน</label>
+            <input className="input" value={edit.hint} onChange={e=>setEdit(s=>({ ...s, hint:e.target.value }))} placeholder="เช่น 10–990"/></div>
+          <label className="checkbox-row"><input type="checkbox" checked={edit.student_editable} onChange={e=>setEdit(s=>({ ...s, student_editable:e.target.checked }))}/><span>ให้นักเรียนกรอกคะแนนเอง</span></label>
+          <label className="checkbox-row"><input type="checkbox" checked={edit.active} onChange={e=>setEdit(s=>({ ...s, active:e.target.checked }))}/><span>เปิดใช้งาน</span></label>
+          {!edit.isNew && <div className="muted small mt-2">รหัสแก้ไม่ได้หลังสร้าง (คะแนนเดิมผูกกับรหัสนี้)</div>}
+        </Modal>
+      )}
     </div>
   );
 }

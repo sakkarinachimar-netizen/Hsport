@@ -193,7 +193,7 @@ function StudentHome({ go, toast }) {
               </div>
               <div className="muted small" style={{marginBottom:10}}>คะแนนล่าสุดของแต่ละประเภท</div>
               <div className="stat-grid" style={{gridTemplateColumns:"repeat(3,1fr)"}}>
-                {(window.ENGLISH_EXAM_TYPES || []).map(t => {
+                {(window.ENGLISH_EXAM_TYPES || []).filter(t => t.active !== false || englishLatest[t.key]).map(t => {
                   const r = englishLatest[t.key];
                   return (
                     <div key={t.key} className="stat stat-purple" style={{padding:"12px"}}>
@@ -1262,8 +1262,12 @@ function StudentGradesCard({ studentId, toast, refreshKey, onChange, readOnly })
 }
 
 /* ---------- English exams card (IELTS / TOEFL / CUTEP) ---------- */
-function StudentEnglishExamsCard({ studentId, toast, readOnly }) {
+// readOnly = ดูอย่างเดียว (ผู้ปกครอง) • manageAll = แก้ได้ทุกประเภท (แอดมิน)
+// นักเรียน: เพิ่ม/แก้ได้เฉพาะประเภทที่แอดมินเปิดใช้งาน + เปิดให้นักเรียนกรอก
+function StudentEnglishExamsCard({ studentId, toast, readOnly, manageAll }) {
   const backend = !!(window.PfEnglishExams && window.PF_SUPABASE_READY);
+  const editableTypes = ENGLISH_EXAM_TYPES.filter(t => t.active !== false && (manageAll || t.student_editable !== false));
+  const canEditType = (key) => !readOnly && editableTypes.some(t => t.key === key);
   const [rows, setRows] = React.useState([]);
   const [loading, setLoading] = React.useState(backend);
   const [open, setOpen] = React.useState(null); // {id?, examType, score, examDate, notes}
@@ -1278,7 +1282,7 @@ function StudentEnglishExamsCard({ studentId, toast, readOnly }) {
   }, [backend, studentId, toast]);
   React.useEffect(() => { load(); }, [load]);
 
-  const openNew = () => setOpen({ examType: "ielts", score: "", examDate: "", notes: "" });
+  const openNew = () => setOpen({ examType: (editableTypes[0] || {}).key || "", score: "", examDate: "", notes: "" });
   const openEdit = (r) => setOpen({
     id: r.id, examType: r.exam_type,
     score: r.score != null ? String(r.score) : "",
@@ -1320,12 +1324,19 @@ function StudentEnglishExamsCard({ studentId, toast, readOnly }) {
     <div className="card mt-4">
       <div className="row-between" style={{marginBottom:8}}>
         <h3 style={{margin:0}}>🎓 คะแนนสอบภาษาอังกฤษ</h3>
-        {!readOnly && <button className="btn btn-primary btn-sm" onClick={openNew}>+ เพิ่มผลสอบ</button>}
+        {!readOnly && editableTypes.length > 0 && <button className="btn btn-primary btn-sm" onClick={openNew}>+ เพิ่มผลสอบ</button>}
       </div>
+      {!readOnly && (
+        <div className="muted small" style={{marginBottom:8}}>
+          {editableTypes.length > 0
+            ? <>ข้อสอบที่กรอกได้: {editableTypes.map(t => t.label).join(" / ")}</>
+            : "ตอนนี้โรงเรียนยังไม่เปิดให้กรอกคะแนนสอบภาษาอังกฤษ"}
+        </div>
+      )}
       {loading ? (
         <div className="muted" style={{padding:14}}>กำลังโหลด…</div>
       ) : rows.length === 0 ? (
-        <div className="muted small" style={{padding:14}}>{readOnly ? "ยังไม่มีผลสอบ" : 'ยังไม่มีผลสอบ — กด "+ เพิ่มผลสอบ" เพื่อบันทึก (IELTS / TOEFL / CUTEP)'}</div>
+        <div className="muted small" style={{padding:14}}>{readOnly || editableTypes.length === 0 ? "ยังไม่มีผลสอบ" : 'ยังไม่มีผลสอบ — กด "+ เพิ่มผลสอบ" เพื่อบันทึก'}</div>
       ) : (
         <table className="table">
           <thead><tr><th>ประเภท</th><th>คะแนน</th><th>วันสอบ</th><th>หมายเหตุ</th><th></th></tr></thead>
@@ -1339,7 +1350,7 @@ function StudentEnglishExamsCard({ studentId, toast, readOnly }) {
                   <td className="mono small">{r.exam_date || "—"}</td>
                   <td className="muted small">{r.notes || "—"}</td>
                   <td className="text-right">
-                    {!readOnly && <button className="btn btn-ghost btn-sm" onClick={()=>openEdit(r)}>แก้</button>}
+                    {canEditType(r.exam_type) && <button className="btn btn-ghost btn-sm" onClick={()=>openEdit(r)}>แก้</button>}
                   </td>
                 </tr>
               );
@@ -1359,7 +1370,7 @@ function StudentEnglishExamsCard({ studentId, toast, readOnly }) {
             <div className="field" style={{flex:1}}>
               <label>ประเภทข้อสอบ</label>
               <select className="select" value={open.examType} onChange={e=>setOpen(s=>({...s, examType:e.target.value}))}>
-                {ENGLISH_EXAM_TYPES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+                {editableTypes.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
               </select>
             </div>
             <div className="field" style={{flex:1}}>
@@ -1368,7 +1379,7 @@ function StudentEnglishExamsCard({ studentId, toast, readOnly }) {
             </div>
           </div>
           <div className="field">
-            <label>คะแนน {typeMeta ? `(${typeMeta.hint})` : ""}</label>
+            <label>คะแนน {typeMeta ? `(${typeMeta.hint || "เต็ม " + typeMeta.max})` : ""}</label>
             <input className="input mono" type="number" min="0"
               max={typeMeta ? typeMeta.max : undefined}
               step={typeMeta ? typeMeta.step : "any"}

@@ -530,12 +530,57 @@ const PfActivities = {
 window.PfActivities = PfActivities;
 
 // ประเภทข้อสอบภาษาอังกฤษที่รองรับ
+// ค่าเริ่มต้น (ใช้เมื่อยังไม่ได้รัน migration ตาราง english_exam_types)
+// หลังล็อกอิน applyEnglishExamTypes() จะแทนที่ด้วยค่าที่แอดมินตั้งไว้ (แก้ array เดิมในที่)
 const ENGLISH_EXAM_TYPES = [
-  { key: "ielts",  label: "IELTS",  max: 9,   step: 0.5,  hint: "0–9" },
-  { key: "toefl",  label: "TOEFL",  max: 120, step: 1,    hint: "0–120 (iBT)" },
-  { key: "cutep",  label: "CUTEP",  max: 120, step: 1,    hint: "0–120" },
+  { key: "ielts",  label: "IELTS",  max: 9,   step: 0.5,  hint: "0–9",         student_editable: true, active: true },
+  { key: "toefl",  label: "TOEFL",  max: 120, step: 1,    hint: "0–120 (iBT)", student_editable: true, active: true },
+  { key: "cutep",  label: "CUTEP",  max: 120, step: 1,    hint: "0–120",       student_editable: true, active: true },
 ];
 window.ENGLISH_EXAM_TYPES = ENGLISH_EXAM_TYPES;
+window.ENGLISH_TYPES_FROM_DB = false;
+
+const PfEnglishExamTypes = {
+  async list() {
+    if (!_pf()) return null;
+    const { data, error } = await _pf().from('english_exam_types').select('*')
+      .order('sort').order('label');
+    if (error) throw error;
+    return data || [];
+  },
+  async save(t) {
+    if (!_pf()) return null;
+    const row = {
+      key: t.key, label: t.label,
+      max: +t.max, step: +t.step, hint: t.hint || null,
+      student_editable: !!t.student_editable, active: !!t.active,
+      sort: t.sort != null ? +t.sort : 0,
+    };
+    const { error } = await _pf().from('english_exam_types').upsert(row, { onConflict: 'key' });
+    if (error) throw error;
+  },
+  async remove(key) {
+    if (!_pf()) return null;
+    const { error } = await _pf().from('english_exam_types').delete().eq('key', key);
+    if (error) {
+      if (String(error.code) === '23503') throw new Error("มีนักเรียนบันทึกคะแนนประเภทนี้แล้ว — ลบไม่ได้ ให้ปิดใช้งานแทน");
+      throw error;
+    }
+  },
+};
+
+// โหลดประเภทข้อสอบจาก DB แล้วแทนที่ ENGLISH_EXAM_TYPES ในที่ (ทุกหน้าที่อ้างอิง array นี้จะเห็นค่าใหม่)
+async function applyEnglishExamTypes() {
+  try {
+    const rows = await PfEnglishExamTypes.list();
+    if (!rows) return;
+    ENGLISH_EXAM_TYPES.splice(0, ENGLISH_EXAM_TYPES.length, ...rows.map(r => ({
+      key: r.key, label: r.label, max: Number(r.max), step: Number(r.step),
+      hint: r.hint || "", student_editable: r.student_editable, active: r.active, sort: r.sort,
+    })));
+    window.ENGLISH_TYPES_FROM_DB = true;
+  } catch (e) { /* ยังไม่ได้รัน migration → ใช้ค่าเริ่มต้น */ }
+}
 
 const PfEnglishExams = {
   async listByStudent(studentId) {
@@ -671,4 +716,4 @@ async function applyRubricOverrides() {
   } catch (e) { /* ignore */ }
 }
 
-Object.assign(window, { PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });
+Object.assign(window, { PfEnglishExamTypes, applyEnglishExamTypes, PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });

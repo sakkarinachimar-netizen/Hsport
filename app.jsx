@@ -39,6 +39,7 @@ function Login({ onLogin }) {
         if (!profile) throw new Error("ไม่พบข้อมูลผู้ใช้ในระบบ (ติดต่อผู้ดูแล)");
         window.pfCurrentUser = profile;
         await window.applyRubricOverrides?.();
+        await window.applyEnglishExamTypes?.();
         onLogin(profile.role, profile);
       } catch (e2) {
         setErr(e2?.message === "Invalid login credentials"
@@ -235,6 +236,7 @@ function App() {
           if (profile && alive) {
             window.pfCurrentUser = profile;
             await window.applyRubricOverrides?.();
+            await window.applyEnglishExamTypes?.();
             login(profile.role);
           }
         }
