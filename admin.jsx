@@ -172,6 +172,64 @@ function parseCSV(text) {
   return out;
 }
 
+// ช่องรหัสนักเรียน (คั่นด้วย ,) + dropdown ค้นหาจากรหัส/ชื่อของคำที่กำลังพิมพ์
+function StudentCodePicker({ value, onChange, students }) {
+  const [open, setOpen] = React.useState(false);
+  const [hi, setHi] = React.useState(0);
+  const parts = (value || "").split(",");
+  const term = parts[parts.length - 1].trim().toLowerCase();
+  const chosen = parts.slice(0, -1).map(s => s.trim()).filter(Boolean);
+  const matches = !term ? [] : students
+    .filter(s => s.code && !chosen.includes(s.code))
+    .filter(s => s.code.toLowerCase().includes(term) || (s.name || "").toLowerCase().includes(term))
+    .sort((a, b) => (b.code.toLowerCase().startsWith(term) ? 1 : 0) - (a.code.toLowerCase().startsWith(term) ? 1 : 0))
+    .slice(0, 8);
+  const pick = (s) => {
+    onChange([...chosen, s.code].join(", ") + ", ");
+    setHi(0);
+  };
+  const onKey = (e) => {
+    if (!open || !matches.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi(h => Math.min(h + 1, matches.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi(h => Math.max(h - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(matches[Math.min(hi, matches.length - 1)]); }
+    else if (e.key === "Escape") setOpen(false);
+  };
+  const byCode = Object.fromEntries(students.filter(s => s.code).map(s => [s.code, s]));
+  const allCodes = parts.map(s => s.trim()).filter(Boolean);
+  return (
+    <div style={{position:"relative"}}>
+      <input className="input mono" value={value} autoComplete="off"
+        onChange={e=>{ onChange(e.target.value); setOpen(true); setHi(0); }}
+        onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false), 150)} onKeyDown={onKey}
+        placeholder="พิมพ์รหัสหรือชื่อนักเรียน เช่น 6500"/>
+      {open && term && (
+        <div style={{position:"absolute", left:0, right:0, top:"100%", marginTop:4, zIndex:20,
+          background:"var(--card, #fff)", border:"1px solid var(--line)", borderRadius:10,
+          boxShadow:"0 8px 24px rgba(15,23,42,.12)", maxHeight:260, overflowY:"auto"}}>
+          {matches.length === 0 ? (
+            <div className="muted small" style={{padding:"10px 12px"}}>ไม่พบนักเรียนที่ตรงกับ "{term}"</div>
+          ) : matches.map((s, i) => (
+            <div key={s.id} onMouseDown={e=>{ e.preventDefault(); pick(s); }} onMouseEnter={()=>setHi(i)}
+              style={{padding:"8px 12px", cursor:"pointer", background: i === hi ? "var(--bg-soft)" : "transparent"}}>
+              <span className="mono" style={{fontWeight:600}}>{s.code}</span>
+              <span> • {s.name}</span>
+              {s.grade && <span className="muted small"> • {s.grade}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {allCodes.length > 0 && (
+        <div className="row gap-2 mt-2" style={{flexWrap:"wrap"}}>
+          {allCodes.map(c => byCode[c]
+            ? <Pill key={c} kind="blue">{c} • {byCode[c].name}</Pill>
+            : (c.toLowerCase() === term ? null : <Pill key={c} kind="amber">{c} • ไม่พบในระบบ</Pill>))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AdminUsers({ toast }) {
   const backend = !!(window.PfUsers && window.PF_SUPABASE_READY);
   const [users, setUsers] = React.useState([]);
@@ -456,8 +514,9 @@ function AdminUsers({ toast }) {
           </div>
           {form.role==="parent" && (
             <div className="field"><label>รหัสนักเรียนของบุตรหลาน</label>
-              <input className="input mono" value={form.parentOf} onChange={e=>setForm(f=>({...f, parentOf:e.target.value}))} placeholder="เช่น 65001234 (หลายคนคั่นด้วย ,)"/>
-              <div className="muted small" style={{marginTop:4}}>นักเรียนต้องมีบัญชีในระบบแล้ว — ผูกเพิ่ม/แก้ได้ภายหลังจากปุ่ม "บุตรหลาน"</div></div>
+              <StudentCodePicker value={form.parentOf} students={studentsList}
+                onChange={v=>setForm(f=>({...f, parentOf:v}))}/>
+              <div className="muted small" style={{marginTop:4}}>พิมพ์รหัสหรือชื่อแล้วเลือกจากรายการ (เลือกได้หลายคน) — ผูกเพิ่ม/แก้ได้ภายหลังจากปุ่ม "บุตรหลาน"</div></div>
           )}
           {form.role==="student" && (
             <div className="field"><label>รหัสนักเรียน</label>
