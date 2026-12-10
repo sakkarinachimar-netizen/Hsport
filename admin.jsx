@@ -279,6 +279,9 @@ function AdminUsers({ toast }) {
   const [openEdit, setOpenEdit] = React.useState(null);
   const [editForm, setEditForm] = React.useState({ name:"", code:"", grade:"" });
   const [confirmDel, setConfirmDel] = React.useState(null);
+  const [signIns, setSignIns] = React.useState(null);   // { id: {last, created} } — null = โหลดไม่ได้/ยังไม่รัน migration
+  const [loginFilter, setLoginFilter] = React.useState("all"); // all | never | 7d | old
+  const [sortBy, setSortBy] = React.useState("default");      // default | recent
 
   // normalize → { id, code, name, email, role(key), grade }
   const norm = React.useCallback((rows, isDb) => rows.map(u => isDb
@@ -292,6 +295,7 @@ function AdminUsers({ toast }) {
     try {
       const rows = await window.PfUsers.list();
       setUsers(norm(rows || [], true));
+      try { setSignIns(await window.PfUsers.lastSignIns()); } catch (e) { setSignIns(null); }
       try { setLinks((await window.PfParents?.listAll?.()) || []); }
       catch (e) { setLinks([]); /* ยังไม่ได้รัน migration ผู้ปกครอง */ }
     } catch (e) { toast("โหลดรายชื่อผู้ใช้ไม่สำเร็จ: " + (e.message||e)); }
@@ -300,11 +304,27 @@ function AdminUsers({ toast }) {
 
   React.useEffect(() => { load(); }, [load]);
 
+  const lastOf = (u) => (signIns && signIns[u.id] && signIns[u.id].last) ? new Date(signIns[u.id].last) : null;
+  const DAY = 86400000;
   const filtered = users.filter(u =>
     (role === "all" || u.role === role) &&
     (!q || (u.name||"").includes(q) || (u.code||"").toLowerCase().includes(q.toLowerCase())
-        || (u.email||"").toLowerCase().includes(q.toLowerCase()))
+        || (u.email||"").toLowerCase().includes(q.toLowerCase())) &&
+    (loginFilter === "all" || !signIns ||
+      (loginFilter === "never" && !lastOf(u)) ||
+      (loginFilter === "7d" && lastOf(u) && Date.now() - lastOf(u) <= 7 * DAY) ||
+      (loginFilter === "old" && lastOf(u) && Date.now() - lastOf(u) > 30 * DAY))
   );
+  if (sortBy === "recent") filtered.sort((a, b) => (lastOf(b) || 0) - (lastOf(a) || 0));
+  const fmtLast = (u) => {
+    const d = lastOf(u);
+    if (!d) return <span className="muted">ยังไม่เคยเข้า</span>;
+    const days = Math.floor((Date.now() - d) / DAY);
+    const rel = days <= 0 ? "วันนี้" : days === 1 ? "เมื่อวาน" : days < 30 ? `${days} วันก่อน` : null;
+    const abs = d.toLocaleString("th-TH", { day:"numeric", month:"short", year:"2-digit", hour:"2-digit", minute:"2-digit" });
+    return <span title={abs}>{rel ? <><b>{rel}</b><div className="muted small">{abs}</div></> : abs}</span>;
+  };
+  const neverCount = signIns ? users.filter(u => !lastOf(u)).length : null;
 
   const changeRole = async (id, newRole) => {
     if (!backend) { toast("เปลี่ยนบทบาทได้เมื่อเชื่อมฐานข้อมูลแล้ว"); return; }
@@ -461,6 +481,18 @@ function AdminUsers({ toast }) {
             <option value="all">ทุกบทบาท</option>
             <option value="student">นักเรียน</option><option value="teacher">อาจารย์</option><option value="parent">ผู้ปกครอง</option><option value="admin">ผู้ดูแลระบบ</option>
           </select>
+          {signIns && <>
+            <select className="select" value={loginFilter} onChange={e=>setLoginFilter(e.target.value)} title="กรองตามการเข้าระบบ">
+              <option value="all">การเข้าระบบ: ทั้งหมด</option>
+              <option value="never">ยังไม่เคยเข้า ({neverCount})</option>
+              <option value="7d">เข้าใน 7 วันล่าสุด</option>
+              <option value="old">ไม่ได้เข้าเกิน 30 วัน</option>
+            </select>
+            <select className="select" value={sortBy} onChange={e=>setSortBy(e.target.value)} title="เรียงลำดับ">
+              <option value="default">เรียง: ปกติ</option>
+              <option value="recent">เรียง: เข้าล่าสุดก่อน</option>
+            </select>
+          </>}
           <button className="btn btn-ghost btn-sm" onClick={downloadTemplate} title="ดาวน์โหลดไฟล์ตัวอย่าง CSV">⬇ Template</button>
           <button className="btn btn-ghost btn-sm" onClick={()=>fileRef.current && fileRef.current.click()} disabled={!backend || importing}>
             {importing ? "กำลังนำเข้า…" : "⬆ นำเข้า CSV"}
@@ -472,12 +504,12 @@ function AdminUsers({ toast }) {
 
       <div className="card" style={{padding:0, overflow:"hidden"}}>
         <table className="table">
-          <thead><tr><th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อีเมล</th><th>ชั้น/สังกัด</th><th>บทบาท</th><th className="text-right">การจัดการ</th></tr></thead>
+          <thead><tr><th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อีเมล</th><th>ชั้น/สังกัด</th>{signIns && <th>เข้าระบบล่าสุด</th>}<th>บทบาท</th><th className="text-right">การจัดการ</th></tr></thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="muted" style={{padding:20,textAlign:"center"}}>กำลังโหลด…</td></tr>
+              <tr><td colSpan={7} className="muted" style={{padding:20,textAlign:"center"}}>กำลังโหลด…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={6} className="muted" style={{padding:20,textAlign:"center"}}>ไม่พบผู้ใช้</td></tr>
+              <tr><td colSpan={7} className="muted" style={{padding:20,textAlign:"center"}}>ไม่พบผู้ใช้</td></tr>
             ) : filtered.map(u => {
               const isMe = window.pfCurrentUser && u.id === window.pfCurrentUser.id;
               return (
@@ -490,6 +522,7 @@ function AdminUsers({ toast }) {
                       ? linksOf(u.id).map(l => (l.student && l.student.name) || "—").join(", ")
                       : <span className="muted">ยังไม่ผูกบุตรหลาน</span>)
                   : (u.grade || "—")}</td>
+                {signIns && <td style={{whiteSpace:"nowrap"}}>{fmtLast(u)}</td>}
                 <td>
                   <select className="select" value={u.role} disabled={!backend || isMe}
                     title={isMe ? "เปลี่ยน role ของตัวเองไม่ได้" : ""}

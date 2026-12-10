@@ -44,6 +44,15 @@ const PfUsers = {
   },
   // สร้างผู้ใช้ใหม่ — ใช้ client ชั่วคราว เพื่อไม่ให้ session ของแอดมินถูกแทนที่
   // role = 'parent' → parentOf = รหัสนักเรียน (คั่นด้วย , ได้หลายคน) ระบบผูกให้อัตโนมัติ (trigger)
+  // แอดมิน: เวลาเข้าระบบล่าสุดของทุกคน → { userId: { last, created } }
+  async lastSignIns() {
+    if (!_pf()) return {};
+    const { data, error } = await _pf().rpc('admin_last_sign_ins');
+    if (error) throw error;
+    const m = {};
+    (data || []).forEach(r => { m[r.id] = { last: r.last_sign_in_at, created: r.created_at }; });
+    return m;
+  },
   async createUser({ email, password, name, role, studentCode, grade, parentOf, relation, mustChangePassword = true }) {
     if (!window.PF_SUPABASE_READY) return null;
     const tmp = supabase.createClient(window.PF_SUPABASE_URL, window.PF_SUPABASE_ANON, {
