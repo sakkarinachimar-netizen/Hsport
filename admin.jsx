@@ -282,7 +282,7 @@ function AdminUsers({ toast }) {
 
   // normalize → { id, code, name, email, role(key), grade }
   const norm = React.useCallback((rows, isDb) => rows.map(u => isDb
-    ? { id:u.id, code:u.student_code||"", name:u.name, email:u.email, role:u.role, grade:u.grade||"" }
+    ? { id:u.id, code:u.student_code||"", name:u.name, email:u.email, role:u.role, grade:u.grade||"", mustChange: !!u.must_change_password }
     : { id:u.id, code:u.id, name:u.name, email:"—", role:ROLE_FROM_TH[u.role]||"student", grade:u.room||"" }
   ), []);
 
@@ -336,7 +336,7 @@ function AdminUsers({ toast }) {
   };
 
   const startEdit = (u) => {
-    setEditForm({ name: u.name || "", code: u.code || "", grade: u.grade || "" });
+    setEditForm({ name: u.name || "", code: u.code || "", grade: u.grade || "", mustChange: !!u.mustChange });
     setOpenEdit(u);
   };
   const saveEdit = async () => {
@@ -348,6 +348,7 @@ function AdminUsers({ toast }) {
         name: editForm.name.trim(),
         student_code: editForm.code.trim() || null,
         grade: editForm.grade.trim() || null,
+        ...(editForm.mustChange !== !!openEdit.mustChange ? { must_change_password: !!editForm.mustChange } : {}),
       });
       setOpenEdit(null);
       toast("บันทึกข้อมูลผู้ใช้เรียบร้อย");
@@ -482,7 +483,7 @@ function AdminUsers({ toast }) {
               return (
               <tr key={u.id}>
                 <td className="mono">{u.code || "—"}</td>
-                <td><b>{u.name}</b></td>
+                <td><b>{u.name}</b>{u.mustChange && <span title="ยังใช้รหัสผ่านชั่วคราว — จะถูกบังคับเปลี่ยนตอนเข้าระบบ" style={{marginLeft:6}}><Pill kind="amber">🔑 รอเปลี่ยนรหัส</Pill></span>}</td>
                 <td className="muted">{u.email}</td>
                 <td>{u.role === "parent"
                   ? (linksOf(u.id).length
@@ -571,6 +572,10 @@ function AdminUsers({ toast }) {
             <div className="field" style={{flex:1}}><label>ชั้น/สังกัด</label>
               <input className="input" value={editForm.grade} onChange={e=>setEditForm(f=>({...f, grade:e.target.value}))} placeholder="เช่น ม.5/2"/></div>
           </div>
+          <label className="checkbox-row" style={{marginBottom:8}}>
+            <input type="checkbox" checked={!!editForm.mustChange} onChange={e=>setEditForm(f=>({...f, mustChange:e.target.checked}))}/>
+            <span>บังคับเปลี่ยนรหัสผ่านเมื่อเข้าระบบครั้งถัดไป</span>
+          </label>
           <div className="muted small">เปลี่ยน <b>บทบาท</b> ทำได้ตรงๆ จาก dropdown ในตาราง — เปลี่ยน <b>อีเมล/รหัสผ่าน</b> ต้องทำใน Supabase Dashboard</div>
         </Modal>
       )}

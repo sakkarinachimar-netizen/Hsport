@@ -36,6 +36,12 @@ const PfAuth = {
     const { error } = await pfdb.auth.updateUser({ password: newPassword });
     if (error) throw error;
   },
+  // ปลดธง "ต้องเปลี่ยนรหัสผ่าน" ของตัวเอง (เรียกหลังเปลี่ยนรหัสสำเร็จ)
+  async clearPasswordFlag() {
+    if (!pfdb) return;
+    const { error } = await pfdb.rpc('clear_my_password_flag');
+    if (error && !/clear_my_password_flag/.test(error.message || "")) throw error; // ยังไม่รัน migration → ข้าม
+  },
   async getSession() {
     if (!pfdb) return null;
     const { data } = await pfdb.auth.getSession();

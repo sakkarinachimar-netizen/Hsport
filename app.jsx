@@ -140,6 +140,68 @@ function Login({ onLogin }) {
   );
 }
 
+// บังคับเปลี่ยนรหัสผ่านครั้งแรก (บัญชีที่แอดมินสร้างด้วยรหัสชั่วคราว)
+function ForcePasswordScreen({ onDone, onLogout }) {
+  const u = window.pfCurrentUser || {};
+  const [pw, setPw] = React.useState("");
+  const [pw2, setPw2] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState("");
+  const checks = [
+    [pw.length >= 8, "อย่างน้อย 8 ตัวอักษร"],
+    [/[A-Za-z]/.test(pw) && /\d/.test(pw), "มีทั้งตัวอักษรและตัวเลข"],
+    [!!pw && pw === pw2, "กรอกตรงกันทั้งสองช่อง"],
+  ];
+  const submit = async (e) => {
+    e.preventDefault();
+    setMsg("");
+    if (!checks.every(c => c[0])) { setMsg("รหัสผ่านยังไม่ตรงตามเงื่อนไข"); return; }
+    if (/^pdshs\d+$/i.test(pw)) { setMsg("ห้ามใช้รหัสรูปแบบเดียวกับรหัสชั่วคราว"); return; }
+    setBusy(true);
+    try {
+      await window.PfAuth.updatePassword(pw);
+      await window.PfAuth.clearPasswordFlag();
+      window.pfCurrentUser.must_change_password = false;
+      onDone();
+    } catch (e2) {
+      const m = e2?.message || String(e2);
+      setMsg(/different from the old/i.test(m) ? "รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสชั่วคราว" : "ไม่สำเร็จ: " + m);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="login-shell">
+      <div className="login-card">
+        <div className="logo"><BrandMark size={96}/></div>
+        <h1>ตั้งรหัสผ่านใหม่</h1>
+        <div className="desc">สวัสดี {u.name || ""} — บัญชีนี้ใช้รหัสผ่านชั่วคราว กรุณาตั้งรหัสผ่านของตัวเองก่อนเข้าใช้งาน</div>
+        <form onSubmit={submit}>
+          <div className="field">
+            <label>รหัสผ่านใหม่</label>
+            <input className="input" type="password" autoComplete="new-password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="อย่างน้อย 8 ตัวอักษร" required/>
+          </div>
+          <div className="field">
+            <label>ยืนยันรหัสผ่านใหม่</label>
+            <input className="input" type="password" autoComplete="new-password" value={pw2} onChange={e=>setPw2(e.target.value)} placeholder="กรอกซ้ำอีกครั้ง" required/>
+          </div>
+          <div style={{fontSize:13, margin:"0 0 10px", textAlign:"left"}}>
+            {checks.map(([ok, label]) => (
+              <div key={label} style={{color: ok ? "#059669" : "var(--ink-3, #64748b)"}}>{ok ? "✓" : "○"} {label}</div>
+            ))}
+          </div>
+          {msg && <div style={{margin:"4px 0 10px",fontSize:13,color:"#dc2626"}}>{msg}</div>}
+          <button className="login-submit" type="submit" disabled={busy}>
+            {busy ? "กำลังบันทึก…" : "บันทึกรหัสผ่านและเข้าสู่ระบบ"}
+          </button>
+        </form>
+        <div style={{textAlign:"center", marginTop:12}}>
+          <a href="#" onClick={e=>{e.preventDefault(); onLogout();}} className="small">ออกจากระบบ</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SetPasswordScreen({ onDone }) {
   const [pw, setPw] = React.useState("");
   const [pw2, setPw2] = React.useState("");
@@ -204,6 +266,7 @@ function App() {
 
   const [booting, setBooting] = React.useState(true);
   const [recovery, setRecovery] = React.useState(false);
+  const [, setPwTick] = React.useState(0);   // re-render หลังเปลี่ยนรหัสครั้งแรก
 
   // ดักลิงก์รีเซ็ตรหัสผ่านจากอีเมล → แสดงหน้าตั้งรหัสใหม่
   React.useEffect(() => {
@@ -251,6 +314,9 @@ function App() {
   if (recovery) return <><SetPasswordScreen onDone={()=>{ setRecovery(false); window.location.href = window.location.origin + window.location.pathname; }}/><CreditFooter/>{ToastNode}</>;
   if (booting) return null;
   if (!role) return <><Login onLogin={login}/><CreditFooter/>{ToastNode}</>;
+  if (window.pfCurrentUser && window.pfCurrentUser.must_change_password) {
+    return <><ForcePasswordScreen onLogout={logout} onDone={()=>{ setPwTick(t => t + 1); toastMsg("ตั้งรหัสผ่านใหม่เรียบร้อย ยินดีต้อนรับ"); }}/><CreditFooter/>{ToastNode}</>;
+  }
 
   const nav =
     role === "student" ? STUDENT_NAV :

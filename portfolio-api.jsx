@@ -44,7 +44,7 @@ const PfUsers = {
   },
   // สร้างผู้ใช้ใหม่ — ใช้ client ชั่วคราว เพื่อไม่ให้ session ของแอดมินถูกแทนที่
   // role = 'parent' → parentOf = รหัสนักเรียน (คั่นด้วย , ได้หลายคน) ระบบผูกให้อัตโนมัติ (trigger)
-  async createUser({ email, password, name, role, studentCode, grade, parentOf, relation }) {
+  async createUser({ email, password, name, role, studentCode, grade, parentOf, relation, mustChangePassword = true }) {
     if (!window.PF_SUPABASE_READY) return null;
     const tmp = supabase.createClient(window.PF_SUPABASE_URL, window.PF_SUPABASE_ANON, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -55,6 +55,7 @@ const PfUsers = {
         name, role, student_code: studentCode || null, grade: grade || null,
         parent_of: role === 'parent' ? (parentOf || null) : null,
         relation: role === 'parent' ? (relation || null) : null,
+        must_change_password: !!mustChangePassword,   // บัญชีที่แอดมินสร้าง = รหัสชั่วคราว
       } },
     });
     if (error) throw error;

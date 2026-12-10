@@ -173,6 +173,7 @@ function ChangePasswordCard({ toast }) {
     setBusy(true);
     try {
       await window.PfAuth.updatePassword(pw);
+      try { await window.PfAuth.clearPasswordFlag?.(); if (window.pfCurrentUser) window.pfCurrentUser.must_change_password = false; } catch (e3) {}
       setPw(""); setPw2(""); setMsg("✓ เปลี่ยนรหัสผ่านเรียบร้อย");
       if (toast) toast("เปลี่ยนรหัสผ่านเรียบร้อย");
     } catch (e2) {
