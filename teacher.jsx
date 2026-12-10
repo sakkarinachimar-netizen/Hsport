@@ -522,9 +522,22 @@ function TeacherStudents({ toast }) {
     })();
   }, [backend, toast]);
 
-  const filtered = students.filter(s =>
-    !q || (s.name||"").includes(q) || (s.student_code||"").includes(q) || (s.email||"").toLowerCase().includes(q.toLowerCase())
-  );
+  // แถบระดับชั้น: ม.4 / ม.5 / ม.6 (อ่านเลขตัวแรกของช่อง "ชั้น" เช่น "5/153", "ม.4/2")
+  const [lvTab, setLvTab] = React.useState(() => {
+    try { return localStorage.getItem("pf.students.level") || "all"; } catch (e) { return "all"; }
+  });
+  const pickLv = (v) => { setLvTab(v); try { localStorage.setItem("pf.students.level", v); } catch (e) {} };
+  const levelOf = (s) => { const m = /^\D*(\d)/.exec((s.grade || "").trim()); return m ? m[1] : "none"; };
+  const lvCount = (v) => students.filter(s => v === "all" || levelOf(s) === v).length;
+  const lvTabs = [["all", "ทั้งหมด"], ["4", "ม.4"], ["5", "ม.5"], ["6", "ม.6"]];
+  if (students.some(s => !["4","5","6"].includes(levelOf(s)))) lvTabs.push(["none", "อื่น ๆ/ไม่ระบุชั้น"]);
+  const filtered = students
+    .filter(s => lvTab === "all" || levelOf(s) === lvTab)
+    .filter(s =>
+      !q || (s.name||"").includes(q) || (s.student_code||"").includes(q) || (s.email||"").toLowerCase().includes(q.toLowerCase())
+    )
+    .sort((a, b) => (!a.grade - !b.grade) || (a.grade || "").localeCompare(b.grade || "", "th", { numeric: true })
+      || (a.student_code || "").localeCompare(b.student_code || "", "th", { numeric: true }));
 
   const [grades, setGrades] = React.useState({ rows: [], avg: {} });
   const [exams, setExams] = React.useState([]);
@@ -671,6 +684,12 @@ function TeacherStudents({ toast }) {
         </div>
       </div>
 
+      <div className="tabs" style={{marginBottom:14}}>
+        {lvTabs.map(([v, label]) => (
+          <button key={v} className={lvTab === v ? "active" : ""} onClick={()=>pickLv(v)}>{label} ({lvCount(v)})</button>
+        ))}
+      </div>
+
       <div className="card" style={{padding:0, overflow:"hidden"}}>
         <table className="table">
           <thead>
@@ -688,7 +707,9 @@ function TeacherStudents({ toast }) {
             {loading ? (
               <tr><td colSpan={7} className="muted" style={{padding:20,textAlign:"center"}}>กำลังโหลด…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={7} className="muted" style={{padding:30,textAlign:"center"}}>ไม่พบนักเรียน</td></tr>
+              <tr><td colSpan={7} className="muted" style={{padding:30,textAlign:"center"}}>
+                {!q && ["4","5","6"].includes(lvTab) ? `ยังไม่มีนักเรียน ม.${lvTab} ในระบบ — แอดมินเพิ่มได้ที่เมนู "จัดการผู้ใช้" (กรอกช่องชั้น เช่น ${lvTab}/153)` : "ไม่พบนักเรียน"}
+              </td></tr>
             ) : filtered.map(s => (
               <tr key={s.id}>
                 <td><Avatar emoji="👤" size={32}/></td>
