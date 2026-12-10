@@ -86,5 +86,9 @@ GRANT EXECUTE ON FUNCTION public.clear_my_password_flag() TO authenticated;
 
 -- 5) นักเรียน ม.4/143 ที่นำเข้าไปแล้วด้วยรหัสชั่วคราว → บังคับเปลี่ยนตอนเข้าครั้งแรก
 --    (ตรวจก่อนได้: SELECT student_code, name FROM users WHERE role='student' AND grade='4/143';)
-UPDATE users SET must_change_password = TRUE
- WHERE role = 'student' AND grade = '4/143';
+--    เฉพาะคนที่ "ยังไม่เคยล็อกอิน" — ใครเข้าระบบไปแล้วจะไม่ถูกบังคับซ้ำ
+UPDATE users u SET must_change_password = TRUE
+  FROM auth.users a
+ WHERE a.id = u.id
+   AND u.role = 'student' AND u.grade = '4/143'
+   AND a.last_sign_in_at IS NULL;
