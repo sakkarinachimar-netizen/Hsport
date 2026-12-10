@@ -125,6 +125,8 @@ function Login({ onLogin }) {
                 : <a href="#" onClick={e=>e.preventDefault()}>ลืมรหัสผ่าน / ติดต่อผู้ดูแลระบบ</a>}
               <div style={{marginTop:8}}>
                 <a href="manual.html" target="_blank" rel="noopener">📘 คู่มือการใช้งาน</a>
+                <span className="muted" style={{margin:"0 8px"}}>·</span>
+                <a href="docs/student-manual.pdf" target="_blank" rel="noopener" download="คู่มือนักเรียน-PDSHS-ePortfolio.pdf">📄 คู่มือนักเรียน (PDF)</a>
               </div>
             </div>
 

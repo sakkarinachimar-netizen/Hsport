@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>คู่มือการใช้งานสำหรับนักเรียน — PDSHS e-Portfolio</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 18mm; }
+  :root { --p:#2f6bff; --p2:#1d4ed8; --soft:#eef3ff; --ink:#0f172a; --ink2:#475569; --line:#dbe3f0; --teal:#0d9488; --amber:#b45309; }
+  * { box-sizing: border-box; }
+  body { font-family: "TH Sarabun New", "Sarabun", sans-serif; font-size: 16pt; line-height: 1.28; color: var(--ink); margin: 0; }
+  h1, h2, h3 { line-height: 1.15; margin: 0; }
+  h2 { font-size: 26pt; color: var(--p2); border-bottom: 3px solid var(--p); padding-bottom: 4px; margin: 0 0 10px; break-after: avoid; }
+  h2 .n { display:inline-block; background: var(--p); color:#fff; border-radius: 8px; padding: 0 10px; margin-right: 8px; font-size: 22pt; }
+  h3 { font-size: 20pt; margin: 14px 0 4px; color: var(--ink); break-after: avoid; }
+  p { margin: 4px 0 6px; }
+  ul, ol { margin: 4px 0 8px; padding-left: 22px; }
+  li { margin: 2px 0; }
+  section { break-before: auto; margin-top: 14px; }
+  section.first { break-before: page; margin-top: 0; }
+  tr { break-inside: avoid; }
+  section.nobreak { break-before: auto; margin-top: 18px; }
+  b { color: #0b1b3f; }
+  .muted { color: var(--ink2); }
+  .small { font-size: 14pt; }
+
+  /* cover */
+  .cover { height: 255mm; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+           background: linear-gradient(160deg, #eef3ff 0%, #ffffff 55%, #e6fffb 100%); border-radius: 18px; }
+  .cover img { width: 120mm; margin-bottom: 18mm; }
+  .cover h1 { font-size: 40pt; color: var(--p2); }
+  .cover .sub { font-size: 24pt; margin-top: 6px; }
+  .cover .tag { margin-top: 14mm; display:inline-block; background: var(--p); color:#fff; padding: 4px 22px; border-radius: 999px; font-size: 20pt; }
+  .cover .url { margin-top: 10mm; font-size: 17pt; color: var(--ink2); }
+
+  .box { border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; margin: 8px 0; break-inside: avoid; }
+  .tip { background: var(--soft); border-left: 6px solid var(--p); border-radius: 8px; padding: 6px 12px; margin: 8px 0; break-inside: avoid; }
+  .warn { background: #fff7ed; border-left: 6px solid #f59e0b; border-radius: 8px; padding: 6px 12px; margin: 8px 0; break-inside: avoid; }
+  .tip b:first-child { color: var(--p2); } .warn b:first-child { color: var(--amber); }
+
+  .step { display:flex; gap: 10px; margin: 6px 0; break-inside: avoid; }
+  .step .n { flex: 0 0 30px; height: 30px; border-radius: 50%; background: var(--p); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size: 16pt; margin-top: 2px; }
+  .step .b strong { display:block; }
+  .step .b div { color: var(--ink2); }
+
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+  th, td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); color: var(--p2); }
+  .pill { display:inline-block; border-radius: 999px; padding: 0 10px; font-size: 14.5pt; font-weight: bold; }
+  .g { background:#dcfce7; color:#15803d; } .a { background:#fef3c7; color:#b45309; } .v { background:#ede9fe; color:#6d28d9; }
+  .lv th, .lv td { text-align:center; width:20%; }
+  .key { display:inline-block; border:1px solid #94a3b8; border-bottom-width: 3px; border-radius: 6px; padding: 0 7px; font-size: 14pt; background:#f8fafc; }
+  .two { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .toc li { margin: 3px 0; }
+  .toc { columns: 2; }
+  footer { text-align:center; color: var(--ink2); font-size: 13pt; margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <img src="../uploads/logo.png" alt="">
+  <h1>คู่มือการใช้งานสำหรับนักเรียน</h1>
+  <div class="sub">ระบบแฟ้มสะสมผลงาน (e-Portfolio)<br>วิชาเอกวิทยาศาสตร์สุขภาพ</div>
+  <div class="tag">PDSHS e-Portfolio</div>
+  <div class="url">pdshs-eportfolio.sakkarin-4e5.workers.dev</div>
+</div>
+
+<section class="first">
+  <h2>สารบัญ</h2>
+  <ol class="toc">
+    <li>รู้จักระบบ e-Portfolio</li>
+    <li>เข้าสู่ระบบครั้งแรก</li>
+    <li>เมนูต่าง ๆ</li>
+    <li>หน้าแรก</li>
+    <li>อัปโหลดหลักฐาน</li>
+    <li>แฟ้มสะสมผลงาน</li>
+    <li>งานที่ได้รับ</li>
+    <li>ประเมินภาพรวม (ประเมินตนเอง)</li>
+    <li>กิจกรรม</li>
+    <li>ฝึกงาน</li>
+    <li>TCAS 1</li>
+    <li>โปรไฟล์ เกรด และผลสอบภาษาอังกฤษ</li>
+    <li>คำถามที่พบบ่อย</li>
+  </ol>
+
+  <h2 style="margin-top:14px"><span class="n">1</span>รู้จักระบบ e-Portfolio</h2>
+  <p>e-Portfolio คือ <b>แฟ้มสะสมผลงานออนไลน์</b> ใช้เก็บหลักฐานการเรียนรู้ของนักเรียนตลอด ม.4–ม.6 และติดตามพัฒนาการตาม <b>สมรรถนะ 10 ด้าน</b> ของหลักสูตรวิชาเอกวิทยาศาสตร์สุขภาพ พ.ศ. 2568 โดยดูจาก 3 มุมมอง คือ <b>ตัวนักเรียนเอง ผู้ปกครอง และอาจารย์</b> ผลงานที่สะสมไว้ใช้ต่อยอดตอนยื่น TCAS รอบ Portfolio ได้</p>
+
+  <div class="two">
+    <div class="box">
+      <h3 style="margin-top:2px">สมรรถนะหลัก 6 ด้าน</h3>
+      <ul>
+        <li>การจัดการตนเอง</li>
+        <li>การคิดขั้นสูง</li>
+        <li>การสื่อสาร</li>
+        <li>การรวมพลังทำงานเป็นทีม</li>
+        <li>การเป็นพลเมืองที่เข้มแข็ง</li>
+        <li>การอยู่ร่วมกับธรรมชาติและวิทยาการอย่างยั่งยืน</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3 style="margin-top:2px">สมรรถนะเฉพาะวิชาเอก 4 ด้าน</h3>
+      <ul>
+        <li>ใฝ่รู้และสืบเสาะหาความรู้</li>
+        <li>การเข้าอกเข้าใจผู้อื่น</li>
+        <li>จริยธรรมและความรับผิดชอบ</li>
+        <li>ยืดหยุ่นและปรับตัว</li>
+      </ul>
+      <p class="small muted">แต่ละด้านแบ่งเป็น <b>สมรรถนะย่อย</b> (เช่น 1.1, 1.2) ดูรายละเอียดได้ที่เมนู "รูบริกสมรรถนะ"</p>
+    </div>
+  </div>
+
+  <h3>ระดับสมรรถนะ 5 ระดับ</h3>
+  <table class="lv">
+    <tr><th>L1</th><th>L2</th><th>L3</th><th>L4</th><th>L5</th></tr>
+    <tr><td>เริ่มต้น</td><td>กำลังพัฒนา</td><td>ใช้ได้ดี</td><td>ดีมาก</td><td>เชี่ยวชาญ</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2><span class="n">2</span>เข้าสู่ระบบครั้งแรก</h2>
+  <div class="step"><div class="n">1</div><div class="b"><strong>เปิดเว็บไซต์</strong><div>pdshs-eportfolio.sakkarin-4e5.workers.dev (ใช้ได้ทั้งคอมพิวเตอร์ แท็บเล็ต และมือถือ)</div></div></div>
+  <div class="step"><div class="n">2</div><div class="b"><strong>กรอกอีเมลและรหัสผ่านชั่วคราว</strong><div>อีเมลคือ <b>รหัสนักเรียน@satitpatumwan.ac.th</b> (เช่น 21255@satitpatumwan.ac.th) ส่วนรหัสผ่านชั่วคราวดูได้จากอีเมลที่โรงเรียนส่งให้ แล้วกด "เข้าสู่ระบบ"</div></div></div>
+  <div class="step"><div class="n">3</div><div class="b"><strong>ตั้งรหัสผ่านใหม่ของตัวเอง</strong><div>ครั้งแรกระบบจะพาไปหน้า "ตั้งรหัสผ่านใหม่" ก่อนเสมอ และจะยังเข้าเมนูอื่นไม่ได้จนกว่าจะตั้งเสร็จ</div></div></div>
+
+  <div class="box">
+    <b>เงื่อนไขรหัสผ่านใหม่</b> (ช่องที่ผ่านเงื่อนไขแล้วจะขึ้น ✓ สีเขียว)
+    <ul>
+      <li>ยาวอย่างน้อย <b>8 ตัวอักษร</b></li>
+      <li>มี <b>ทั้งตัวอักษรภาษาอังกฤษและตัวเลข</b></li>
+      <li>กรอกให้ <b>ตรงกันทั้ง 2 ช่อง</b></li>
+      <li>ห้ามซ้ำกับรหัสชั่วคราว และห้ามใช้รูปแบบ PdsHS ตามด้วยตัวเลข</li>
+    </ul>
+  </div>
+  <div class="step"><div class="n">4</div><div class="b"><strong>กด "บันทึกรหัสผ่านและเข้าสู่ระบบ"</strong><div>ระบบจะพาเข้าหน้าแรกทันที ครั้งต่อไปเข้าด้วยรหัสใหม่ได้เลย ไม่ต้องตั้งซ้ำ</div></div></div>
+
+  <div class="warn"><b>สำคัญ:</b> ห้ามบอกรหัสผ่านกับผู้อื่น และออกจากระบบทุกครั้งเมื่อใช้เครื่องส่วนกลาง (เมนู "โปรไฟล์" → "ออกจากระบบ")</div>
+
+  <h3>ลืมรหัสผ่าน</h3>
+  <p>ที่หน้าเข้าสู่ระบบ กด <b>"ลืมรหัสผ่าน?"</b> แล้วกรอกอีเมลของโรงเรียน ระบบจะส่งลิงก์ไปที่อีเมลนั้น เปิดลิงก์แล้วตั้งรหัสใหม่ได้ทันที (ถ้าไม่เห็นอีเมล ให้ดูในกล่อง Spam) ถ้ายังเข้าไม่ได้ ให้แจ้งอาจารย์ผู้ดูแลระบบ</p>
+
+  <section class="nobreak">
+  <h2><span class="n">3</span>เมนูต่าง ๆ</h2>
+  <table>
+    <tr><th style="width:32%">เมนู</th><th>ใช้ทำอะไร</th></tr>
+    <tr><td>🏠 หน้าแรก</td><td>ภาพรวมสมรรถนะ ผลการเรียน ผลสอบภาษาอังกฤษ และหลักฐานล่าสุด</td></tr>
+    <tr><td>📋 งานที่ได้รับ</td><td>หัวข้อที่อาจารย์ตั้งให้ส่งหลักฐาน</td></tr>
+    <tr><td>📁 แฟ้มสะสมผลงาน</td><td>หลักฐานทั้งหมดของเรา พร้อมสถานะและความเห็นจากอาจารย์</td></tr>
+    <tr><td>⬆️ อัปโหลดหลักฐาน</td><td>ส่งหลักฐานชิ้นใหม่</td></tr>
+    <tr><td>📚 รูบริกสมรรถนะ</td><td>เกณฑ์การประเมินแต่ละระดับ ใช้เทียบว่าตัวเองอยู่ระดับไหน</td></tr>
+    <tr><td>📊 ประเมินภาพรวม</td><td>ประเมินตนเองรายภาคเรียน และดูผลประเมินจากอาจารย์</td></tr>
+    <tr><td>📅 กิจกรรม</td><td>ปฏิทินกิจกรรม และลงทะเบียนเข้าร่วม</td></tr>
+    <tr><td>🩺 ฝึกงาน</td><td>สมัครฝึกงาน ติดตามสถานะ และส่งบันทึกสะท้อนคิด</td></tr>
+    <tr><td>🎓 TCAS 1</td><td>เกณฑ์ขั้นต่ำของมหาวิทยาลัยสำหรับยื่น Portfolio</td></tr>
+    <tr><td>👤 โปรไฟล์</td><td>ข้อมูลส่วนตัว เกรด ผลสอบภาษาอังกฤษ และเปลี่ยนรหัสผ่าน</td></tr>
+  </table>
+  </section>
+</section>
+
+<section>
+  <h2><span class="n">4</span>หน้าแรก</h2>
+  <ul>
+    <li><b>สรุประดับสมรรถนะของฉัน</b> ทั้ง 10 ด้าน พร้อมกราฟเรดาร์ ระดับคำนวณจากผลประเมินจริงของอาจารย์ ผู้ปกครอง และการประเมินตนเอง</li>
+    <li>แต่ละสมรรถนะมีลิงก์ <b>"+ หลักฐาน"</b> กดแล้วไปหน้าอัปโหลด โดยระบบติ๊กสมรรถนะนั้นไว้ให้แล้ว</li>
+    <li><b>ผลการเรียน</b> (เกรดเฉลี่ยรายวิชา) และ <b>ผลสอบภาษาอังกฤษล่าสุด</b></li>
+    <li><b>หลักฐานล่าสุด</b> 3 ชิ้น พร้อมจำนวนทั้งหมด / ผ่าน / รอตรวจ</li>
+  </ul>
+  <div class="tip"><b>เคล็ดลับ:</b> ดูว่าสมรรถนะด้านไหนยังมีหลักฐานน้อยหรือระดับยังต่ำ แล้วกด "+ หลักฐาน" ของด้านนั้นเพื่อเติมผลงาน</div>
+
+  <h2 style="margin-top:20px"><span class="n">5</span>อัปโหลดหลักฐาน</h2>
+  <p>หลักฐานคือ <b>ผลงานหรือร่องรอยการเรียนรู้</b> เช่น รายงาน โครงงาน สไลด์นำเสนอ เกียรติบัตร ภาพกิจกรรม หรือบันทึกสะท้อนคิด ไฟล์ต้องอยู่ใน Google Drive</p>
+
+  <div class="warn"><b>ก่อนส่ง:</b> ใน Google Drive ให้คลิกขวาที่ไฟล์ แล้วเลือก "แชร์" → "ทั่วไป" → <b>"ทุกคนที่มีลิงก์" (ผู้มีสิทธิ์อ่าน)</b> ถ้าไม่ตั้งค่านี้ อาจารย์จะเปิดไฟล์ไม่ได้</div>
+
+  <div class="step"><div class="n">1</div><div class="b"><strong>กรอกชื่อชิ้นงาน วันที่ และคำอธิบาย</strong><div>ในคำอธิบาย ให้เขียนว่าทำอะไร ได้เรียนรู้อะไร และแสดงสมรรถนะอย่างไร (ยิ่งชัดเจน อาจารย์ยิ่งประเมินได้ตรง)</div></div></div>
+  <div class="step"><div class="n">2</div><div class="b"><strong>เลือกสมรรถนะที่เกี่ยวข้อง (อย่างน้อย 1 ข้อ)</strong><div>เลือกได้หลายข้อ ทั้งสมรรถนะหลักและสมรรถนะเฉพาะวิชาเอก</div></div></div>
+  <div class="step"><div class="n">3</div><div class="b"><strong>เลือกสมรรถนะย่อย (ไม่บังคับ แต่แนะนำ)</strong><div>เมื่อติ๊กสมรรถนะเฉพาะวิชาเอก จะมีปุ่มสมรรถนะย่อยขึ้นมา เช่น "1.1 ความสนใจใคร่รู้" กดเลือกข้อที่ผลงานนี้แสดงออก</div></div></div>
+  <div class="step"><div class="n">4</div><div class="b"><strong>วางลิงก์ Google Drive แล้วกด "+ เพิ่มลิงก์"</strong><div>แนบได้หลายลิงก์ (Drive, Docs, Sheets, Slides, Forms)</div></div></div>
+  <div class="step"><div class="n">5</div><div class="b"><strong>กด "ส่งหลักฐาน"</strong><div>สถานะเริ่มต้นคือ <span class="pill a">⌛ รอตรวจ</span> ไม่ต้องเลือกอาจารย์ เพราะอาจารย์ทุกท่านเห็นและประเมินได้</div></div></div>
+</section>
+
+<section>
+  <h2><span class="n">6</span>แฟ้มสะสมผลงาน</h2>
+  <p>รวมหลักฐานทั้งหมดของเรา เลือกมุมมองได้ 2 แบบที่ปุ่มด้านบน</p>
+  <ul>
+    <li><b>ตามสมรรถนะ</b>: แสดงการ์ดของแต่ละสมรรถนะ พร้อมจำนวนหลักฐาน และจำนวนของแต่ละสมรรถนะย่อย เช่น <b>1.1 · 2</b> คือมีหลักฐาน 2 ชิ้น ข้อที่เป็น 0 คือข้อที่ยังขาด</li>
+    <li><b>รายการทั้งหมด</b>: เรียงตามวันที่ กด "ดูรายละเอียด" เพื่อเปิดไฟล์และอ่านความเห็นของอาจารย์</li>
+  </ul>
+  <table>
+    <tr><th style="width:34%">สถานะ</th><th>ความหมาย</th></tr>
+    <tr><td><span class="pill a">⌛ รอตรวจ</span></td><td>ส่งแล้ว รออาจารย์ประเมิน</td></tr>
+    <tr><td><span class="pill g">✅ ผ่าน</span></td><td>อาจารย์ประเมินแล้ว ระดับสมรรถนะจะไปขึ้นในหน้าแรก</td></tr>
+    <tr><td><span class="pill v">🔁 ต้องปรับปรุง</span></td><td>อ่านความเห็นของอาจารย์ แล้วแก้ไขและส่งใหม่</td></tr>
+  </table>
+  <div class="tip"><b>แก้ไขหลักฐาน:</b> ส่งแล้วแก้ไขไม่ได้ ถ้าต้องการแก้ ให้ลบชิ้นเดิมแล้วอัปโหลดใหม่ หรือแก้ไฟล์ใน Google Drive โดยตรง (ลิงก์ยังเหมือนเดิม)</div>
+
+  <h2 style="margin-top:20px"><span class="n">7</span>งานที่ได้รับ</h2>
+  <p>เป็นหัวข้อที่อาจารย์ตั้งให้ส่งหลักฐาน แต่ละงานบอกรายละเอียด สมรรถนะที่ต้องการ และกำหนดส่ง</p>
+  <ul>
+    <li>กด <b>"ส่งหลักฐาน"</b> ระบบจะพาไปหน้าอัปโหลด โดยเติมชื่องานและสมรรถนะไว้ให้แล้ว</li>
+    <li>สถานะของงาน: <b>ยังไม่ส่ง</b> · <b>ส่งแล้ว · รอตรวจ</b> · <b>ผ่านแล้ว</b> · <b>ต้องปรับปรุง</b> (กด "ส่งใหม่" ได้) · <b>เลยกำหนด</b></li>
+  </ul>
+</section>
+
+<section>
+  <h2><span class="n">8</span>ประเมินภาพรวม (ประเมินตนเอง)</h2>
+  <p>ทุกภาคเรียน ให้นักเรียนประเมินตนเองทั้ง 10 สมรรถนะ เพื่อสะท้อนพัฒนาการและวางเป้าหมาย</p>
+  <div class="step"><div class="n">1</div><div class="b"><strong>ตรวจภาคเรียนมุมขวาบน</strong><div>ระบบตั้งเป็นภาคเรียนปัจจุบันไว้ให้แล้ว</div></div></div>
+  <div class="step"><div class="n">2</div><div class="b"><strong>กดระดับ 1–5 ของแต่ละสมรรถนะ</strong><div>แถบด้านบนบอกว่าประเมินไปแล้วกี่ข้อจาก 10 ถ้าเคยประเมินในเทอมก่อน จะเห็นระดับเดิมพร้อมลูกศร ▲ (สูงขึ้น) หรือ ▼ (ลดลง)</div></div></div>
+  <div class="step"><div class="n">3</div><div class="b"><strong>กด "▸ เหตุผล/หลักฐาน" ใต้แต่ละข้อ</strong><div>เขียนเหตุผลว่าทำไมให้ระดับนี้ แล้วคลิกเลือกหลักฐานของตัวเองมาอ้างอิง</div></div></div>
+  <div class="step"><div class="n">4</div><div class="b"><strong>เขียน 🎯 เป้าหมายภาคเรียนถัดไป แล้วกด "บันทึกการประเมินตนเอง"</strong><div>บันทึกทีละบางข้อก่อนได้ กลับมาแก้ไขได้ตลอด</div></div></div>
+
+  <h3>ตาราง "เปรียบเทียบมุมมอง"</h3>
+  <p>ท้ายหน้ามีตารางเทียบระดับของ <b>ตนเอง · เทอมก่อน · ผู้ปกครอง · อาจารย์</b> ข้อที่มีเครื่องหมาย ⚠️ คือข้อที่เราประเมินตัวเองต่างจากอาจารย์ตั้งแต่ 2 ระดับขึ้นไป ให้ลองทบทวนเหตุผลและหาหลักฐานเพิ่ม การ์ดด้านขวาแสดงผลประเมินภาพรวมและความเห็นจากอาจารย์</p>
+  <div class="tip"><b>ประเมินอย่างไรให้มีประโยชน์:</b> เปิดเมนู "รูบริกสมรรถนะ" อ่านพฤติกรรมของแต่ละระดับ แล้วเลือกระดับที่ <b>มีหลักฐานยืนยันได้จริง</b> ไม่ต้องให้คะแนนตัวเองสูงหรือต่ำเกินไป</div>
+
+  <h2 style="margin-top:20px"><span class="n">9</span>กิจกรรม</h2>
+  <ul>
+    <li><b>ปฏิทินกิจกรรม</b>: สีในแต่ละวันบอกประเภทของกิจกรรม</li>
+    <li>รายการกิจกรรมที่กำลังจะมาถึง: กด <b>"ลงทะเบียน"</b> เพื่อเข้าร่วม และกด "ยกเลิก" ได้ถ้าไปไม่ได้</li>
+    <li>หลังร่วมกิจกรรมแล้ว อย่าลืมอัปโหลดภาพหรือบันทึกเป็นหลักฐานสมรรถนะ</li>
+  </ul>
+</section>
+
+<section>
+  <h2><span class="n">10</span>ฝึกงาน</h2>
+  <div class="step"><div class="n">1</div><div class="b"><strong>แท็บ "ค้นหาสถานที่"</strong><div>ดูสถานที่ฝึกงาน สายงาน วันที่ฝึก ชั่วโมงต่อวัน และที่นั่งคงเหลือ กรองตามสายงานได้</div></div></div>
+  <div class="step"><div class="n">2</div><div class="b"><strong>กด "เลือกสมัคร" แล้ว "ยืนยันสมัครฝึกงาน"</strong><div>สมัครได้ <b>ครั้งละ 1 แห่ง</b> และสมัครที่ที่ขึ้นว่า "เต็ม" หรือ "ปิดรับสมัคร" ไม่ได้</div></div></div>
+  <div class="step"><div class="n">3</div><div class="b"><strong>แท็บ "คำขอของฉัน": ติดตามสถานะ</strong><div><span class="pill a">⌛ รออนุมัติ</span> ยังกด "ยกเลิกคำขอ" แล้วเลือกที่ใหม่ได้ · <span class="pill g">✓ ได้รับอนุมัติ</span> · ถ้า "ไม่อนุมัติ" ก็สมัครที่อื่นได้ทันที</div></div></div>
+  <div class="step"><div class="n">4</div><div class="b"><strong>ฝึกเสร็จแล้ว เขียน 📝 บันทึกสะท้อนคิด</strong><div>อย่างน้อย 20 ตัวอักษร: ได้เรียนรู้อะไร ใช้สมรรถนะข้อใด และจะพัฒนาตัวเองต่ออย่างไร แก้ไขได้จนกว่าอาจารย์จะประเมิน</div></div></div>
+  <div class="step"><div class="n">5</div><div class="b"><strong>ดูคะแนน 1–5 และความเห็นจากอาจารย์</strong><div>จะแสดงในแท็บเดิมเมื่ออาจารย์ประเมินแล้ว</div></div></div>
+
+  <h2 style="margin-top:20px"><span class="n">11</span>TCAS 1</h2>
+  <p>ตารางเกณฑ์ขั้นต่ำของแต่ละมหาวิทยาลัยสำหรับยื่น Portfolio (เกรดรายวิชาและคะแนนภาษาอังกฤษ) ใช้เทียบกับผลการเรียนของตัวเองและวางแผนล่วงหน้า ข้อมูลในตารางเป็นตัวอย่างอ้างอิง ให้ตรวจประกาศล่าสุดของมหาวิทยาลัยก่อนยื่นจริงทุกครั้ง</p>
+</section>
+
+<section>
+  <h2><span class="n">12</span>โปรไฟล์ เกรด และผลสอบภาษาอังกฤษ</h2>
+  <h3>ข้อมูลส่วนตัว</h3>
+  <p>แก้ไข <b>ชื่อ-นามสกุล รหัสนักเรียน ชั้น/ห้อง เบอร์โทร และอาจารย์ที่ปรึกษา</b> แล้วกด "บันทึกการเปลี่ยนแปลง" (อีเมลแก้ไขเองไม่ได้) ด้านขวาแสดงสถิติหลักฐานทั้งหมด / ผ่าน / รอตรวจ / คะแนนเฉลี่ย</p>
+  <h3>📚 เกรดของฉัน</h3>
+  <p>กด "+ เพิ่ม/แก้ไขเทอม" แล้วกรอกเกรดรายวิชาของแต่ละภาคเรียน ระบบนำไปคำนวณเกรดเฉลี่ยในหน้าแรกและเทียบเกณฑ์ TCAS</p>
+  <h3>🎓 คะแนนสอบภาษาอังกฤษ</h3>
+  <p>กด "+ เพิ่มผลสอบ" แล้วเลือกประเภทข้อสอบ วันสอบ และคะแนน (ประเภทข้อสอบที่กรอกได้ อาจารย์ผู้ดูแลระบบเป็นผู้กำหนด)</p>
+  <h3>🔑 เปลี่ยนรหัสผ่าน</h3>
+  <p>กรอกรหัสผ่านใหม่ 2 ครั้ง แล้วกด "บันทึกรหัสผ่านใหม่"</p>
+
+  <h2 style="margin-top:20px"><span class="n">13</span>คำถามที่พบบ่อย</h2>
+  <div class="box"><b>ถาม:</b> เข้าสู่ระบบไม่ได้ ขึ้นว่า "อีเมลหรือรหัสผ่านไม่ถูกต้อง"<br><b>ตอบ:</b> ตรวจว่าใช้อีเมล <b>รหัสนักเรียน@satitpatumwan.ac.th</b> และพิมพ์ตัวพิมพ์ใหญ่/เล็กของรหัสผ่านถูกต้อง ถ้าตั้งรหัสใหม่ไปแล้วให้ใช้รหัสใหม่ ถ้ายังไม่ได้ ใช้ "ลืมรหัสผ่าน?"</div>
+  <div class="box"><b>ถาม:</b> อาจารย์บอกว่าเปิดไฟล์หลักฐานไม่ได้<br><b>ตอบ:</b> ตั้งค่าแชร์ไฟล์ใน Google Drive เป็น "ทุกคนที่มีลิงก์" (ผู้มีสิทธิ์อ่าน)</div>
+  <div class="box"><b>ถาม:</b> ระดับสมรรถนะในหน้าแรกยังเป็น 0 ทุกข้อ<br><b>ตอบ:</b> ระดับจะขึ้นเมื่อมีการประเมินแล้ว ส่งหลักฐานและประเมินตนเองในเมนู "ประเมินภาพรวม" แล้วรออาจารย์ตรวจ</div>
+  <div class="box"><b>ถาม:</b> สมัครฝึกงานไม่ได้ ขึ้นว่ามีคำขออยู่แล้ว<br><b>ตอบ:</b> สมัครได้ทีละ 1 แห่ง ให้ยกเลิกคำขอเดิมในแท็บ "คำขอของฉัน" ก่อน (ทำได้เฉพาะตอนยังรออนุมัติ)</div>
+  <div class="box"><b>ถาม:</b> หน้าเว็บดูแปลก ๆ หรือไม่อัปเดต<br><b>ตอบ:</b> กดรีเฟรช 1 ครั้ง (<span class="key">F5</span> หรือ <span class="key">⌘</span>+<span class="key">R</span>)</div>
+
+  <footer>PDSHS e-Portfolio · วิชาเอกวิทยาศาสตร์สุขภาพ · โรงเรียนสาธิตมหาวิทยาลัยศรีนครินทรวิโรฒ ปทุมวัน</footer>
+</section>
+
+</body>
+</html>
