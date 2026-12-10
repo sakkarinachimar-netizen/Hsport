@@ -69,6 +69,36 @@ function Avatar({ emoji = "👩‍🎓", size = 48, gradient }) {
   return <div style={style}>{emoji}</div>;
 }
 
+// รูปนักเรียน (ถ้ามี) — ไม่มีรูป/ไม่มีสิทธิ์ → แสดง emoji แทน
+// user: { id, photo_updated_at } ; kind: 'thumb' (96px) | 'full' (300×400)
+function StudentPhoto({ user, size = 48, kind = "thumb", emoji = "👩‍🎓", gradient, rounded, style: extra }) {
+  const ver = user && user.photo_updated_at;
+  const id = user && user.id;
+  const P = window.PfPhotos;
+  const [url, setUrl] = React.useState(() => (id && ver && P) ? P.cached(id, kind, ver) : null);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let alive = true; setFailed(false);
+    if (!id || !ver || !P) { setUrl(null); return; }
+    const hit = P.cached(id, kind, ver);
+    if (hit) { setUrl(hit); return; }
+    setUrl(null);
+    P.url(id, kind, ver).then(u => { if (alive) setUrl(u); });
+    return () => { alive = false; };
+  }, [id, ver, kind]);
+  const h = kind === "full" && !rounded ? Math.round(size * 4 / 3) : size;
+  if (url && !failed) {
+    return <img src={url} alt="" loading="lazy" onError={() => setFailed(true)}
+      style={{ width: size, height: h, objectFit: "cover", flexShrink: 0, display: "block",
+               borderRadius: (kind === "thumb" || rounded) ? "50%" : 10, background: "#e5e7eb", ...(extra || {}) }}/>;
+  }
+  if (kind === "full" && !rounded) {
+    return <div style={{ width: size, height: h, borderRadius: 10, background: gradient || "linear-gradient(135deg,#ff79c6,#a06bff)",
+      display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.45, flexShrink: 0, ...(extra || {}) }}>{emoji}</div>;
+  }
+  return <Avatar emoji={emoji} size={size} gradient={gradient}/>;
+}
+
 function ProgressBar({ value, max = 5, color }) {
   const pct = Math.min(100, (value / max) * 100);
   return (
@@ -204,6 +234,6 @@ function ChangePasswordCard({ toast }) {
 
 /* ---------- Export to window ---------- */
 Object.assign(window, {
-  BrandMark, Brand, Topbar, Pill, Avatar, ProgressBar, RadarChart,
+  BrandMark, Brand, Topbar, Pill, Avatar, StudentPhoto, ProgressBar, RadarChart,
   useToast, Modal, Icons, ChangePasswordCard,
 });

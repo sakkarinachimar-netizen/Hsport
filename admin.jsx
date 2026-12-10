@@ -271,6 +271,11 @@ function AdminUsers({ toast }) {
   const [busy, setBusy] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
   const fileRef = React.useRef(null);
+  const photoRef = React.useRef(null);
+  const onePhotoRef = React.useRef(null);
+  const [photoPlan, setPhotoPlan] = React.useState(null); // แผนนำเข้ารูป (ก่อนกดเริ่ม)
+  const [photoJob, setPhotoJob] = React.useState(null);   // ความคืบหน้า/ผลลัพธ์
+  const [skipHasPhoto, setSkipHasPhoto] = React.useState(true);
   const EMPTY_FORM = { email:"", password:"", name:"", role:"student", studentCode:"", grade:"", parentOf:"", relation:"ผู้ปกครอง" };
   const [form, setForm] = React.useState(EMPTY_FORM);
   const [links, setLinks] = React.useState([]);        // parent_students ทั้งหมด
@@ -285,7 +290,7 @@ function AdminUsers({ toast }) {
 
   // normalize → { id, code, name, email, role(key), grade }
   const norm = React.useCallback((rows, isDb) => rows.map(u => isDb
-    ? { id:u.id, code:u.student_code||"", name:u.name, email:u.email, role:u.role, grade:u.grade||"", mustChange: !!u.must_change_password }
+    ? { id:u.id, code:u.student_code||"", name:u.name, email:u.email, role:u.role, grade:u.grade||"", mustChange: !!u.must_change_password, photo_updated_at: u.photo_updated_at || null }
     : { id:u.id, code:u.id, name:u.name, email:"—", role:ROLE_FROM_TH[u.role]||"student", grade:u.room||"" }
   ), []);
 
@@ -422,6 +427,72 @@ function AdminUsers({ toast }) {
     URL.revokeObjectURL(url);
   };
 
+  // ---------- นำเข้ารูปนักเรียนจากโฟลเดอร์ (ชื่อไฟล์ = รหัสนักเรียน) ----------
+  const pickPhotoFolder = (e) => {
+    const files = [...(e.target.files || [])].filter(f => /\.(jpe?g|png|webp)$/i.test(f.name));
+    e.target.value = "";
+    if (!files.length) { toast("ไม่พบไฟล์รูป (.jpg/.png) ในโฟลเดอร์ที่เลือก"); return; }
+    const byCode = {};
+    files.forEach(f => { const c = f.name.replace(/\.[^.]+$/, "").trim(); (byCode[c] = byCode[c] || []).push(f); });
+    const students = users.filter(u => u.role === "student" && u.code);
+    const matched = [], dups = [];
+    students.forEach(u => {
+      const list = byCode[u.code];
+      if (!list) return;
+      if (list.length > 1) dups.push(u.code);
+      const f = list.slice().sort((a, b) => b.lastModified - a.lastModified)[0]; // ซ้ำ → ใช้ไฟล์ใหม่สุด
+      matched.push({ u, f });
+    });
+    const missing = students.filter(u => !byCode[u.code]);
+    setPhotoPlan({ files: files.length, matched, missing, dups, skippedFiles: Object.keys(byCode).length - matched.length });
+  };
+  const runPhotoImport = async () => {
+    const plan = photoPlan; if (!plan) return;
+    const todo = plan.matched.filter(m => !(skipHasPhoto && m.u.photo_updated_at));
+    setPhotoPlan(null);
+    if (!todo.length) { toast("ทุกคนมีรูปแล้ว ไม่มีอะไรต้องนำเข้า"); return; }
+    const job = { total: todo.length, done: 0, ok: 0, bytes: 0, fail: [], running: true, missing: plan.missing };
+    setPhotoJob({ ...job });
+    const stamps = {};
+    let i = 0;
+    const worker = async () => {
+      while (i < todo.length) {
+        const { u, f } = todo[i++];
+        try { const r = await window.PfPhotos.upload(u.id, f); job.ok++; job.bytes += r.bytes; stamps[u.id] = r.ts; }
+        catch (err) { job.fail.push(`${u.code} ${u.name}: ${err.message || err}`); }
+        job.done++; setPhotoJob({ ...job });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    job.running = false; setPhotoJob({ ...job });
+    setUsers(us => us.map(u => stamps[u.id] ? { ...u, photo_updated_at: stamps[u.id] } : u));
+  };
+  const uploadOnePhoto = async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f || !openEdit) return;
+    setBusy(true);
+    try {
+      const r = await window.PfPhotos.upload(openEdit.id, f);
+      setUsers(us => us.map(u => u.id === openEdit.id ? { ...u, photo_updated_at: r.ts } : u));
+      setOpenEdit(o => ({ ...o, photo_updated_at: r.ts }));
+      toast("อัปโหลดรูปแล้ว");
+    } catch (err) { toast("อัปโหลดรูปไม่สำเร็จ: " + (err.message || err)); }
+    setBusy(false);
+  };
+  const removeOnePhoto = async () => {
+    if (!openEdit || !confirm(`ลบรูปของ ${openEdit.name}?`)) return;
+    setBusy(true);
+    try {
+      await window.PfPhotos.remove(openEdit.id);
+      setUsers(us => us.map(u => u.id === openEdit.id ? { ...u, photo_updated_at: null } : u));
+      setOpenEdit(o => ({ ...o, photo_updated_at: null }));
+      toast("ลบรูปแล้ว");
+    } catch (err) { toast("ลบรูปไม่สำเร็จ: " + (err.message || err)); }
+    setBusy(false);
+  };
+  const photoCount = users.filter(u => u.role === "student" && u.photo_updated_at).length;
+  const studentCount = users.filter(u => u.role === "student").length;
+
   const handleImport = async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = ""; // reset ให้เลือกไฟล์เดิมซ้ำได้
@@ -498,6 +569,11 @@ function AdminUsers({ toast }) {
             {importing ? "กำลังนำเข้า…" : "⬆ นำเข้า CSV"}
           </button>
           <input ref={fileRef} type="file" accept=".csv,text/csv" style={{display:"none"}} onChange={handleImport}/>
+          <button className="btn btn-ghost btn-sm" onClick={()=>photoRef.current && photoRef.current.click()} disabled={!backend || (photoJob && photoJob.running)}
+            title={`เลือกโฟลเดอร์รูป (ชื่อไฟล์ = รหัสนักเรียน) • มีรูปแล้ว ${photoCount}/${studentCount} คน`}>
+            📷 นำเข้ารูปนักเรียน
+          </button>
+          <input ref={photoRef} type="file" accept="image/*" multiple webkitdirectory="" directory="" style={{display:"none"}} onChange={pickPhotoFolder}/>
           <button className="btn btn-primary btn-sm" onClick={()=>setOpenNew(true)}><Icons.plus/> เพิ่มผู้ใช้</button>
         </div>
       </div>
@@ -515,7 +591,7 @@ function AdminUsers({ toast }) {
               return (
               <tr key={u.id}>
                 <td className="mono">{u.code || "—"}</td>
-                <td><b>{u.name}</b>{u.mustChange && <span title="ยังใช้รหัสผ่านชั่วคราว — จะถูกบังคับเปลี่ยนตอนเข้าระบบ" style={{marginLeft:6}}><Pill kind="amber">🔑 รอเปลี่ยนรหัส</Pill></span>}</td>
+                <td><div className="row gap-2" style={{alignItems:"center"}}>{u.role === "student" && <StudentPhoto user={u} size={28}/>}<span><b>{u.name}</b>{u.mustChange && <span title="ยังใช้รหัสผ่านชั่วคราว — จะถูกบังคับเปลี่ยนตอนเข้าระบบ" style={{marginLeft:6}}><Pill kind="amber">🔑 รอเปลี่ยนรหัส</Pill></span>}</span></div></td>
                 <td className="muted">{u.email}</td>
                 <td>{u.role === "parent"
                   ? (linksOf(u.id).length
@@ -591,12 +667,65 @@ function AdminUsers({ toast }) {
         </Modal>
       )}
 
+      {photoPlan && (
+        <Modal title="นำเข้ารูปนักเรียน" onClose={()=>setPhotoPlan(null)}
+          footer={<>
+            <button className="btn btn-ghost" onClick={()=>setPhotoPlan(null)}>ยกเลิก</button>
+            <button className="btn btn-primary" onClick={runPhotoImport}
+              disabled={!photoPlan.matched.filter(m => !(skipHasPhoto && m.u.photo_updated_at)).length}>
+              เริ่มนำเข้า {photoPlan.matched.filter(m => !(skipHasPhoto && m.u.photo_updated_at)).length} รูป
+            </button>
+          </>}>
+          <div className="small" style={{lineHeight:1.9}}>
+            <div>พบไฟล์รูป <b>{photoPlan.files}</b> ไฟล์</div>
+            <div>✅ ตรงกับนักเรียนในระบบ <b>{photoPlan.matched.length}</b> คน</div>
+            <div className="muted">⏭ ข้าม {photoPlan.skippedFiles} ไฟล์ (ไม่มีบัญชีในระบบ — จะไม่ถูกอัปโหลด)</div>
+            {photoPlan.dups.length > 0 && <div className="muted">⚠ รหัสซ้ำหลายไฟล์ ใช้ไฟล์ใหม่สุด: {photoPlan.dups.join(", ")}</div>}
+            {photoPlan.missing.length > 0 && (
+              <details style={{marginTop:4}}>
+                <summary>นักเรียนในระบบที่ไม่พบรูปในโฟลเดอร์นี้ {photoPlan.missing.length} คน</summary>
+                <div className="muted">{photoPlan.missing.map(u => `${u.code} ${u.name}`).join(" • ")}</div>
+              </details>
+            )}
+            <label className="row gap-2" style={{marginTop:10, alignItems:"center"}}>
+              <input type="checkbox" checked={skipHasPhoto} onChange={e=>setSkipHasPhoto(e.target.checked)}/>
+              ข้ามคนที่มีรูปอยู่แล้ว ({photoPlan.matched.filter(m => m.u.photo_updated_at).length} คน)
+            </label>
+            <div className="muted" style={{marginTop:6}}>ระบบจะย่อรูปในเครื่องก่อนอัปโหลด (รูปเล็ก 96×96 และรูปใหญ่ 300×400)</div>
+          </div>
+        </Modal>
+      )}
+
+      {photoJob && (
+        <Modal title={photoJob.running ? "กำลังนำเข้ารูป…" : "นำเข้ารูปเสร็จแล้ว"} onClose={()=>{ if (!photoJob.running) setPhotoJob(null); }}
+          footer={<button className="btn btn-primary" disabled={photoJob.running} onClick={()=>setPhotoJob(null)}>ปิด</button>}>
+          <div className="bar" style={{marginBottom:10}}><span style={{width: (100 * photoJob.done / photoJob.total) + "%"}}></span></div>
+          <div className="small" style={{lineHeight:1.9}}>
+            <div>{photoJob.done} / {photoJob.total} • สำเร็จ <b>{photoJob.ok}</b>{photoJob.fail.length ? <> • ไม่สำเร็จ <b style={{color:"#dc2626"}}>{photoJob.fail.length}</b></> : null}</div>
+            {!photoJob.running && <div className="muted">ใช้พื้นที่ประมาณ {photoJob.bytes > 1048576 ? (photoJob.bytes / 1048576).toFixed(1) + " MB" : Math.round(photoJob.bytes / 1024) + " KB"}</div>}
+            {photoJob.running && <div className="muted">อย่าปิดหน้านี้จนกว่าจะเสร็จ</div>}
+            {photoJob.fail.length > 0 && <div style={{color:"#dc2626", marginTop:6}}>{photoJob.fail.slice(0, 10).map((t, k) => <div key={k}>{t}</div>)}</div>}
+          </div>
+        </Modal>
+      )}
+
       {openEdit && (
         <Modal title={`แก้ไขข้อมูล: ${openEdit.email}`} onClose={()=>setOpenEdit(null)}
           footer={<>
             <button className="btn btn-ghost" onClick={()=>setOpenEdit(null)}>ยกเลิก</button>
             <button className="btn btn-primary" onClick={saveEdit} disabled={busy}>{busy?"กำลังบันทึก…":"บันทึก"}</button>
           </>}>
+          {openEdit.role === "student" && (
+            <div className="row gap-4" style={{alignItems:"center", marginBottom:12}}>
+              <StudentPhoto user={openEdit} kind="full" size={72}/>
+              <div>
+                <div className="small muted" style={{marginBottom:6}}>{openEdit.photo_updated_at ? "รูปนักเรียน (แสดงเฉพาะนักเรียน อาจารย์ แอดมิน และผู้ปกครองของนักเรียน)" : "ยังไม่มีรูป"}</div>
+                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={()=>onePhotoRef.current && onePhotoRef.current.click()}>📷 {openEdit.photo_updated_at ? "เปลี่ยนรูป" : "อัปโหลดรูป"}</button>
+                {openEdit.photo_updated_at && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={removeOnePhoto} style={{marginLeft:6}}>ลบรูป</button>}
+                <input ref={onePhotoRef} type="file" accept="image/*" style={{display:"none"}} onChange={uploadOnePhoto}/>
+              </div>
+            </div>
+          )}
           <div className="field"><label>ชื่อ-นามสกุล</label>
             <input className="input" value={editForm.name} onChange={e=>setEditForm(f=>({...f, name:e.target.value}))}/></div>
           <div className="row gap-4">

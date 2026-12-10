@@ -387,7 +387,7 @@ function TeacherReview({ toast }) {
       <div style={{display:"flex", flexDirection:"column", gap:14}}>
         {filtered.map(r => (
           <div className="item" key={r.id}>
-            <Avatar emoji="👩‍🎓" size={48}/>
+            <StudentPhoto user={r.dbRow && r.dbRow.student} size={48}/>
             <div className="body">
               <div className="row gap-2">
                 <h3 style={{margin:0}}>{r.title}</h3>
@@ -712,7 +712,7 @@ function TeacherStudents({ toast }) {
               </td></tr>
             ) : filtered.map(s => (
               <tr key={s.id}>
-                <td><Avatar emoji="👤" size={32}/></td>
+                <td><StudentPhoto user={s} size={32} emoji="👤"/></td>
                 <td><b>{s.name}</b></td>
                 <td className="mono small">{s.student_code || "—"}</td>
                 <td>{s.grade || "—"}</td>
@@ -747,6 +747,7 @@ function TeacherStudents({ toast }) {
       {openOf && (
         <Modal title={`ภาพรวมสมรรถนะ: ${openOf.name}`} onClose={()=>setOpenOf(null)} width={780}
           footer={<button className="btn btn-ghost" onClick={()=>setOpenOf(null)}>ปิด</button>}>
+          {openOf.photo_updated_at && <div style={{float:"right", marginLeft:12}}><StudentPhoto user={openOf} kind="full" size={84}/></div>}
           <div className="muted small">
             {openOf.email}{openOf.student_code ? " • รหัส " + openOf.student_code : ""}{openOf.grade ? " • ชั้น " + openOf.grade : ""}
           </div>

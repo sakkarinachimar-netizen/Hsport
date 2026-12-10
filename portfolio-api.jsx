@@ -138,7 +138,7 @@ const PfEvidence = {
     if (!_pf()) return null;
     const { data, error } = await _pf()
       .from('evidence_items')
-      .select('*, evidence_drive_links(*), evaluations(*), student:student_id(id,name,nick,student_code,grade)')
+      .select('*, evidence_drive_links(*), evaluations(*), student:student_id(id,name,nick,student_code,grade,photo_updated_at)')
       .order('created_at', { ascending: false });
     if (error) throw error;
     return data;
@@ -313,7 +313,7 @@ const PfParents = {
     if (!_pf()) return null;
     const { data, error } = await _pf()
       .from('parent_students')
-      .select('id, relation, student:student_id(id,name,nick,student_code,grade,email,advisor_name)')
+      .select('id, relation, student:student_id(id,name,nick,student_code,grade,email,advisor_name,photo_updated_at)')
       .eq('parent_id', parentId)
       .order('created_at');
     if (error) throw error;
@@ -452,6 +452,95 @@ const PfInternship = {
       evaluated: true, score: Number(score), eval_comment: comment || null,
       evaluated_by: evaluatorId || null, evaluated_at: new Date().toISOString(),
     }).eq('id', id);
+    if (error) throw error;
+  },
+};
+
+// ---------- รูปนักเรียน (Storage bucket ส่วนตัว "student-photos") ----------
+const PF_PHOTO_BUCKET = 'student-photos';
+// ย่อ/ครอปรูปในเบราว์เซอร์ → JPEG (รูปติดบัตร 2:3, ใบหน้าอยู่ราว 1/3 บน)
+async function _pfCropToBlob(img, kind) {
+  const w = img.width, h = img.height;
+  let sx, sy, sw, sh, ow, oh;
+  if (kind === 'thumb') {                 // สี่เหลี่ยมจัตุรัส เน้นใบหน้า
+    sw = sh = Math.min(w, h) * 0.75;
+    sx = (w - sw) / 2;
+    sy = Math.max(0, Math.min(h - sh, h * 0.32 - sh / 2));
+    ow = oh = 96;
+  } else {                                // 3:4 แบบรูปติดบัตร
+    sw = w; sh = Math.min(h, w * 4 / 3);
+    if (sh === h) { sw = h * 3 / 4; }
+    sx = (w - sw) / 2; sy = (h - sh) * 0.3;
+    ow = 300; oh = 400;
+  }
+  const c = document.createElement('canvas');
+  c.width = ow; c.height = oh;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, ow, oh);
+  return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('แปลงรูปไม่สำเร็จ')), 'image/jpeg', kind === 'thumb' ? 0.8 : 0.82));
+}
+const _pfPhotoCache = (() => {               // signed URL ที่ใช้ซ้ำได้ → เบราว์เซอร์แคชรูปได้ ไม่โหลดซ้ำ
+  let m = {};
+  try { m = JSON.parse(localStorage.getItem('pf.photoUrls') || '{}'); } catch (e) {}
+  const now = Date.now();
+  Object.keys(m).forEach(k => { if (!m[k] || m[k].exp < now + 3600e3) delete m[k]; });
+  return m;
+})();
+function _pfPhotoSave() { try { localStorage.setItem('pf.photoUrls', JSON.stringify(_pfPhotoCache)); } catch (e) {} }
+let _pfPhotoQueue = null;                    // รวมคำขอหลายรูปเป็นการเรียกครั้งเดียว
+const PfPhotos = {
+  key(userId, kind, ver) { return `${userId}/${kind}.jpg@${ver || ''}`; },
+  cached(userId, kind, ver) { const c = _pfPhotoCache[this.key(userId, kind, ver)]; return c ? c.url : null; },
+  // ขอ URL (รวมคำขอใน 30ms เป็น createSignedUrls ครั้งเดียว)
+  url(userId, kind, ver) {
+    const hit = this.cached(userId, kind, ver);
+    if (hit) return Promise.resolve(hit);
+    if (!_pf()) return Promise.resolve(null);
+    if (!_pfPhotoQueue) {
+      _pfPhotoQueue = { items: [], timer: setTimeout(async () => {
+        const q = _pfPhotoQueue; _pfPhotoQueue = null;
+        const paths = [...new Set(q.items.map(i => i.path))];
+        let map = {};
+        try {
+          const { data } = await _pf().storage.from(PF_PHOTO_BUCKET).createSignedUrls(paths, 7 * 86400);
+          (data || []).forEach(d => { if (d.signedUrl) map[d.path] = d.signedUrl; });
+        } catch (e) { /* ไม่มีสิทธิ์/ยังไม่รัน migration */ }
+        const exp = Date.now() + 7 * 86400e3;
+        q.items.forEach(i => {
+          const u = map[i.path] || null;
+          if (u) _pfPhotoCache[i.cacheKey] = { url: u, exp };
+          i.resolve(u);
+        });
+        _pfPhotoSave();
+      }, 30) };
+    }
+    return new Promise(resolve => _pfPhotoQueue.items.push({
+      path: `${userId}/${kind}.jpg`, cacheKey: this.key(userId, kind, ver), resolve,
+    }));
+  },
+  // แอดมิน: อัปโหลดรูปจากไฟล์ (ย่อเป็น 2 ขนาด) แล้วบันทึกเวลาอัปเดต
+  async upload(userId, file) {
+    if (!_pf()) throw new Error('ระบบออฟไลน์');
+    const img = await createImageBitmap(file);
+    const [thumb, full] = await Promise.all([_pfCropToBlob(img, 'thumb'), _pfCropToBlob(img, 'full')]);
+    if (img.close) img.close();
+    const st = _pf().storage.from(PF_PHOTO_BUCKET);
+    for (const [kind, blob] of [['thumb', thumb], ['full', full]]) {
+      const { error } = await st.upload(`${userId}/${kind}.jpg`, blob, {
+        upsert: true, contentType: 'image/jpeg', cacheControl: '604800',
+      });
+      if (error) throw error;
+    }
+    const ts = new Date().toISOString();
+    const { error } = await _pf().from('users').update({ photo_updated_at: ts }).eq('id', userId);
+    if (error) throw error;
+    return { ts, bytes: thumb.size + full.size };
+  },
+  async remove(userId) {
+    if (!_pf()) return;
+    await _pf().storage.from(PF_PHOTO_BUCKET).remove([`${userId}/thumb.jpg`, `${userId}/full.jpg`]);
+    const { error } = await _pf().from('users').update({ photo_updated_at: null }).eq('id', userId);
     if (error) throw error;
   },
 };
@@ -838,4 +927,4 @@ async function applyRubricOverrides() {
   } catch (e) { /* ignore */ }
 }
 
-Object.assign(window, { PfSettings, applyAppSettings, applySettingsToPage, PfStats, PfEnglishExamTypes, applyEnglishExamTypes, PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });
+Object.assign(window, { PfPhotos, PfSettings, applyAppSettings, applySettingsToPage, PfStats, PfEnglishExamTypes, applyEnglishExamTypes, PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });

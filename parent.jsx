@@ -364,9 +364,12 @@ function ParentProfile({ toast, onLogout }) {
             : children.length === 0 ? <div className="muted">ยังไม่ได้ผูกบัญชี — ติดต่อผู้ดูแลระบบ</div>
             : children.map(c => (
               <div key={c.id} className="row-between" style={{padding:"8px 12px", background:"var(--bg-soft)", borderRadius:8, marginBottom:8}}>
+                <div className="row gap-2" style={{alignItems:"center"}}>
+                <StudentPhoto user={c.student} size={40}/>
                 <div>
                   <b>{c.student.name}</b>
                   <div className="muted small">{c.student.student_code || "—"}{c.student.grade ? " • " + c.student.grade : ""}{c.student.advisor_name ? " • ที่ปรึกษา " + c.student.advisor_name : ""}</div>
+                </div>
                 </div>
                 {c.relation && <Pill kind="blue">{c.relation}</Pill>}
               </div>

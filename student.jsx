@@ -91,7 +91,9 @@ function StudentHome({ go, toast }) {
   return (
     <div className="page">
       <div className="hero">
-        <div className="avatar">👩‍🎓</div>
+        {(window.pfCurrentUser||{}).photo_updated_at
+          ? <StudentPhoto user={window.pfCurrentUser} size={64} style={{border:"3px solid rgba(255,255,255,.7)"}}/>
+          : <div className="avatar">👩‍🎓</div>}
         <div>
           <h1>สวัสดี {(window.pfCurrentUser||{}).name || "นักเรียน"}</h1>
           <p>{((window.pfCurrentUser||{}).grade ? "ชั้น "+window.pfCurrentUser.grade+" • " : "")}{(window.PF_SETTINGS && window.PF_SETTINGS.school_name) || "โรงเรียนสาธิตมหาวิทยาลัยศรีนครินทรวิโรฒ ปทุมวัน"}</p>
@@ -1647,7 +1649,9 @@ function StudentProfile({ toast, onLogout }) {
       <h2 style={{fontSize:22}}>โปรไฟล์ของฉัน</h2>
       <div className="profile-grid">
         <div className="card profile-card">
-          <div className="avatar-lg">👩‍🎓</div>
+          {(window.pfCurrentUser||{}).photo_updated_at
+            ? <div style={{display:"flex", justifyContent:"center", marginBottom:8}}><StudentPhoto user={window.pfCurrentUser} kind="full" size={120}/></div>
+            : <div className="avatar-lg">👩‍🎓</div>}
           <h2>{u.name || "—"}</h2>
           <div className="role">นักเรียนวิชาเอกวิทยาศาสตร์สุขภาพ</div>
 
