@@ -385,4 +385,6 @@ function CreditFooter() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+ReactDOM.createRoot(document.getElementById("root")).render(
+  new URLSearchParams(location.search).has("parent") ? <ParentLinkPage/> : <App/>
+);

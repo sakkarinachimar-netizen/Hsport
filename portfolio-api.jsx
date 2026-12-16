@@ -456,6 +456,31 @@ const PfInternship = {
   },
 };
 
+// ---------- ผู้ปกครองประเมินผ่านลิงก์กลาง (ไม่ต้องล็อกอิน) ----------
+const PfParentLink = {
+  async open(studentCode, parentCode) {
+    const { data, error } = await _pf().rpc('parent_link_open', { p_student_code: studentCode, p_parent_code: parentCode });
+    if (error) throw error;
+    return data;
+  },
+  async save({ studentCode, parentCode, relation, name, levels, note }) {
+    const { data, error } = await _pf().rpc('parent_link_save', {
+      p_student_code: studentCode, p_parent_code: parentCode, p_relation: relation,
+      p_name: name || '', p_levels: levels || {}, p_note: note || '',
+    });
+    if (error) throw error;
+    return data;
+  },
+  // แอดมิน: ออกรหัสที่ยังขาด แล้วดึงรายการทั้งหมด
+  async adminExport() {
+    const gen = await _pf().rpc('admin_generate_parent_codes');
+    if (gen.error) throw gen.error;
+    const { data, error } = await _pf().from('parent_codes').select('code, student:student_id(name, student_code, grade, email)');
+    if (error) throw error;
+    return { created: gen.data || 0, rows: data || [] };
+  },
+};
+
 // ---------- รูปนักเรียน (Storage bucket ส่วนตัว "student-photos") ----------
 const PF_PHOTO_BUCKET = 'student-photos';
 // ย่อ/ครอปรูปในเบราว์เซอร์ → JPEG (รูปติดบัตร 2:3, ใบหน้าอยู่ราว 1/3 บน)
@@ -898,7 +923,7 @@ async function computeMyLevels(studentId) {
     if (window.PfParentAssessments) {
       const rows = await window.PfParentAssessments.listByStudent(studentId);
       const byParent = {};
-      (rows || []).forEach(r => { (byParent[r.parent_id] = byParent[r.parent_id] || []).push(r); });
+      (rows || []).forEach(r => { const k = r.parent_id || ('link:' + (r.relation || '')); (byParent[k] = byParent[k] || []).push(r); });
       Object.values(byParent).forEach(list => {
         const latest = _latestByUpdatedAt(list);
         if (latest && latest.levels) Object.entries(latest.levels).forEach(([k, v]) => push(k, v));
@@ -927,4 +952,4 @@ async function applyRubricOverrides() {
   } catch (e) { /* ignore */ }
 }
 
-Object.assign(window, { PfPhotos, PfSettings, applyAppSettings, applySettingsToPage, PfStats, PfEnglishExamTypes, applyEnglishExamTypes, PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });
+Object.assign(window, { PfParentLink, PfPhotos, PfSettings, applyAppSettings, applySettingsToPage, PfStats, PfEnglishExamTypes, applyEnglishExamTypes, PfParents, PfParentAssessments, PfUsers, PfAssignments, PfEvidence, PfEvaluations, PfSelfAssessments, PfTermEvaluations, PfInternship, PfRubrics, PfGrades, PfEnglishExams, applyRubricOverrides, computeMyLevels });

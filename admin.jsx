@@ -427,6 +427,26 @@ function AdminUsers({ toast }) {
     URL.revokeObjectURL(url);
   };
 
+  // ---------- รหัสผู้ปกครอง (ลิงก์กลาง) → CSV สำหรับ Mail Merge ----------
+  const exportParentCodes = async () => {
+    try {
+      const { created, rows } = await window.PfParentLink.adminExport();
+      const link = location.origin + "/?parent";
+      const q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+      const lines = [["student_code","name","grade","email","parent_code","parent_link"].join(",")]
+        .concat(rows.filter(r => r.student)
+          .sort((a, b) => String(a.student.student_code).localeCompare(String(b.student.student_code)))
+          .map(r => [r.student.student_code, r.student.name, r.student.grade, r.student.email, r.code, link + "&id=" + (r.student.student_code || "")].map(q).join(",")));
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "pdshs-parent-codes.csv";
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast(`ดาวน์โหลดรหัสผู้ปกครอง ${rows.length} คน` + (created ? ` (ออกรหัสใหม่ ${created})` : ""));
+    } catch (e) { toast("ดึงรหัสผู้ปกครองไม่สำเร็จ: " + (e.message || e)); }
+  };
+
   // ---------- นำเข้ารูปนักเรียนจากโฟลเดอร์ (ชื่อไฟล์ = รหัสนักเรียน) ----------
   const pickPhotoFolder = (e) => {
     const files = [...(e.target.files || [])].filter(f => /\.(jpe?g|png|webp)$/i.test(f.name));
@@ -573,6 +593,8 @@ function AdminUsers({ toast }) {
             title={`เลือกโฟลเดอร์รูป (ชื่อไฟล์ = รหัสนักเรียน) • มีรูปแล้ว ${photoCount}/${studentCount} คน`}>
             📷 นำเข้ารูปนักเรียน
           </button>
+          <button className="btn btn-ghost btn-sm" onClick={exportParentCodes} disabled={!backend}
+            title="ออกรหัสให้นักเรียนที่ยังไม่มี แล้วดาวน์โหลดรหัสผู้ปกครองทั้งหมด (CSV) สำหรับส่งอีเมล">🔑 รหัสผู้ปกครอง</button>
           <input ref={photoRef} type="file" accept="image/*" multiple webkitdirectory="" directory="" style={{display:"none"}} onChange={pickPhotoFolder}/>
           <button className="btn btn-primary btn-sm" onClick={()=>setOpenNew(true)}><Icons.plus/> เพิ่มผู้ใช้</button>
         </div>

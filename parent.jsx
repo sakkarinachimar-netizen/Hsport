@@ -382,4 +382,152 @@ function ParentProfile({ toast, onLogout }) {
   );
 }
 
-Object.assign(window, { PARENT_NAV, ParentHome, ParentAssess, ParentPortfolio, ParentProfile });
+/* ---------- ลิงก์กลาง: ผู้ปกครองประเมินโดยไม่ต้องมีบัญชี (/?parent) ---------- */
+const PL_RELATIONS = ["บิดา", "มารดา", "ผู้ปกครอง"];
+function ParentLinkPage() {
+  const [toast, toastNode] = useToast();
+  const qs = new URLSearchParams(location.search);
+  const [sid, setSid] = React.useState(qs.get("id") || "");
+  const [pcode, setPcode] = React.useState("");
+  const [info, setInfo] = React.useState(null);     // { name, grade, term, existing[] }
+  const [err, setErr] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [relation, setRelation] = React.useState("");
+  const [name, setName] = React.useState("");
+  const [lv, setLv] = React.useState({});
+  const [note, setNote] = React.useState("");
+  const [done, setDone] = React.useState(null);     // { updated_at }
+  const comps = [...CORE_COMPETENCIES, ...SPEC_COMPETENCIES];
+  const errMsg = (e) => {
+    const m = (e && (e.message || e.details)) || String(e);
+    return /fetch|network|Failed/i.test(m) ? "เชื่อมต่อระบบไม่ได้ กรุณาลองใหม่อีกครั้ง" : m;
+  };
+
+  const open = async (e) => {
+    e && e.preventDefault();
+    setErr("");
+    if (!sid.trim() || !pcode.trim()) { setErr("กรุณากรอกให้ครบทั้งสองช่อง"); return; }
+    setBusy(true);
+    try {
+      const d = await window.PfParentLink.open(sid.trim(), pcode.trim());
+      setInfo(d); setDone(null);
+    } catch (e2) { setErr(errMsg(e2)); }
+    setBusy(false);
+  };
+  const pickRelation = (r) => {
+    setRelation(r);
+    const ex = ((info && info.existing) || []).find(x => x.relation === r);
+    setLv((ex && ex.levels) || {}); setNote((ex && ex.note) || ""); setName((ex && ex.evaluator_name) || "");
+  };
+  const count = comps.filter(c => lv[c.key]).length;
+  const save = async () => {
+    if (!relation) { toast("กรุณาเลือกว่าท่านเป็นบิดา มารดา หรือผู้ปกครอง"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (count === 0) { toast("กรุณาประเมินอย่างน้อย 1 ข้อ"); return; }
+    if (count < comps.length && !window.confirm(`ประเมินแล้ว ${count}/${comps.length} ข้อ — ส่งเท่าที่ทำไว้ใช่ไหม?`)) return;
+    setBusy(true);
+    try {
+      const r = await window.PfParentLink.save({ studentCode: sid.trim(), parentCode: pcode.trim(), relation, name, levels: lv, note });
+      const ex = (info.existing || []).filter(x => x.relation !== relation);
+      setInfo({ ...info, existing: [...ex, { relation, evaluator_name: name, levels: lv, note, updated_at: r.updated_at }] });
+      setDone(r); window.scrollTo({ top: 0 });
+    } catch (e2) { toast("ส่งไม่สำเร็จ: " + errMsg(e2)); }
+    setBusy(false);
+  };
+
+  const shell = (children, wide) => (
+    <div className="login-shell" style={{alignItems: wide ? "flex-start" : undefined, padding: wide ? "20px 12px" : undefined}}>
+      <div className="login-card" style={wide ? {maxWidth:680, width:"100%", textAlign:"left"} : null}>{children}</div>
+      {toastNode}
+    </div>
+  );
+
+  if (!info) return shell(<>
+    <div className="logo"><BrandMark size={84}/></div>
+    <h1 style={{fontSize:24}}>แบบประเมินสมรรถนะนักเรียน<br/>สำหรับผู้ปกครอง</h1>
+    <div className="desc">วิชาเอกวิทยาศาสตร์สุขภาพ • ไม่ต้องสมัครสมาชิก</div>
+    <form onSubmit={open} style={{textAlign:"left"}}>
+      <div className="field"><label>เลขประจำตัวนักเรียน</label>
+        <input className="input mono" inputMode="numeric" placeholder="เช่น 21285" value={sid} onChange={e=>setSid(e.target.value)} autoComplete="off"/></div>
+      <div className="field"><label>รหัสผู้ปกครอง (6 ตัว)</label>
+        <input className="input mono" placeholder="เช่น K7Q4MP" value={pcode} maxLength={12} autoCapitalize="characters" autoComplete="off"
+          style={{letterSpacing:3, textTransform:"uppercase"}} onChange={e=>setPcode(e.target.value)}/></div>
+      {err && <div style={{margin:"4px 0 10px", fontSize:14, color:"#dc2626"}}>{err}</div>}
+      <button className="login-submit" type="submit" disabled={busy}>{busy ? "กำลังตรวจสอบ…" : "ถัดไป"}</button>
+    </form>
+    <div className="muted small" style={{marginTop:14}}>รหัสผู้ปกครองอยู่ในอีเมลที่โรงเรียนส่งถึงนักเรียน หากไม่ได้รับกรุณาติดต่ออาจารย์ที่ปรึกษา</div>
+  </>);
+
+  const head = (
+    <div className="row gap-4" style={{alignItems:"center", marginBottom:14}}>
+      <BrandMark size={48}/>
+      <div>
+        <div style={{fontSize:20, fontWeight:700}}>{info.name}</div>
+        <div className="muted small">{info.grade ? "ชั้น " + info.grade + " • " : ""}ภาคเรียนที่ {info.term}</div>
+      </div>
+    </div>
+  );
+
+  if (done) return shell(<>
+    {head}
+    <div style={{textAlign:"center", padding:"20px 0"}}>
+      <div style={{fontSize:48}}>✅</div>
+      <h2 style={{margin:"8px 0"}}>ส่งผลการประเมินเรียบร้อย</h2>
+      <div className="muted">ขอบคุณที่ร่วมประเมิน{relation ? ` (ในฐานะ${relation})` : ""} • ส่งเมื่อ {new Date(done.updated_at).toLocaleString("th-TH")}</div>
+      <div className="muted small" style={{marginTop:6}}>กลับมาแก้ไขได้ด้วยรหัสเดิมตลอดภาคเรียนนี้</div>
+    </div>
+    <div className="row gap-2" style={{justifyContent:"center", flexWrap:"wrap"}}>
+      <button className="btn btn-ghost" onClick={()=>setDone(null)}>แก้ไขคำตอบ</button>
+      <button className="btn btn-primary" onClick={()=>{ setDone(null); setRelation(""); setLv({}); setNote(""); setName(""); }}>ผู้ปกครองอีกท่านประเมิน</button>
+    </div>
+  </>, true);
+
+  return shell(<>
+    {head}
+    <div className="card" style={{background:"var(--bg-soft)", padding:14, marginBottom:14}}>
+      <div style={{fontWeight:600, marginBottom:8}}>1. ท่านเป็น</div>
+      <div className="row gap-2" style={{flexWrap:"wrap"}}>
+        {PL_RELATIONS.map(r => {
+          const ex = (info.existing || []).some(x => x.relation === r);
+          return <button key={r} type="button" className={"btn " + (relation === r ? "btn-primary" : "btn-ghost")} onClick={()=>pickRelation(r)}>
+            {r}{ex ? " ✓" : ""}</button>;
+        })}
+      </div>
+      {(info.existing || []).length > 0 && <div className="muted small" style={{marginTop:6}}>✓ = ประเมินแล้วในภาคเรียนนี้ (เลือกเพื่อแก้ไข)</div>}
+      <div className="field" style={{marginTop:10, marginBottom:0}}><label className="small">ชื่อผู้ประเมิน (ไม่บังคับ)</label>
+        <input className="input" value={name} onChange={e=>setName(e.target.value)} placeholder="เช่น นางสมศรี ใจดี" maxLength={120}/></div>
+    </div>
+
+    <div style={{fontWeight:600, marginBottom:4}}>2. ประเมินจากพฤติกรรมที่เห็นที่บ้าน</div>
+    <div className="row gap-2" style={{flexWrap:"wrap", marginBottom:8}}>
+      {LEVEL_NAMES.map(l => <span key={l.n} className="small" style={{whiteSpace:"nowrap"}}>
+        <b style={{display:"inline-block", minWidth:22, textAlign:"center", borderRadius:6, background:l.color, color:"#fff", marginRight:4}}>{l.n}</b>{l.label}</span>)}
+    </div>
+    {[["สมรรถนะหลัก", CORE_COMPETENCIES], ["สมรรถนะเฉพาะวิชาเอก", SPEC_COMPETENCIES]].map(([title, list]) => (
+      <div key={title}>
+        <div className="muted small" style={{margin:"12px 0 4px", fontWeight:600}}>{title}</div>
+        {list.map(c => (
+          <div key={c.key} style={{padding:"10px 0", borderBottom:"1px dashed var(--line)"}}>
+            <div style={{fontWeight:600}}>{c.short}</div>
+            {c.desc && <div className="muted small" style={{marginBottom:6}}>{c.desc}</div>}
+            <div style={{display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:6}}>
+              {[1,2,3,4,5].map(v => (
+                <button key={v} type="button" onClick={()=>setLv(s=>({ ...s, [c.key]: v }))} title={LEVEL_NAMES[v-1].label}
+                  className="btn btn-sm" style={{padding:"8px 0", border:"1px solid var(--line)",
+                    background: lv[c.key] === v ? LEVEL_NAMES[v-1].color : "#fff", color: lv[c.key] === v ? "#fff" : "var(--ink)"}}>{v}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    ))}
+    <div className="field" style={{marginTop:14}}>
+      <label>3. ความเห็นเพิ่มเติม (ไม่บังคับ)</label>
+      <textarea className="textarea" value={note} onChange={e=>setNote(e.target.value)} maxLength={2000}
+        placeholder="เช่น พัฒนาการที่เห็นชัด หรือเรื่องที่อยากให้โรงเรียนช่วยส่งเสริม"/>
+    </div>
+    <button className="login-submit" onClick={save} disabled={busy}>{busy ? "กำลังส่ง…" : `ส่งผลการประเมิน (${count}/${comps.length})`}</button>
+    <div style={{textAlign:"center", marginTop:10}}><a href="#" className="small" onClick={e=>{e.preventDefault(); setInfo(null); setPcode("");}}>ออก / ประเมินนักเรียนคนอื่น</a></div>
+  </>, true);
+}
+
+Object.assign(window, { PARENT_NAV, ParentHome, ParentAssess, ParentPortfolio, ParentProfile, ParentLinkPage });
