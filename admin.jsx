@@ -276,6 +276,7 @@ function AdminUsers({ toast }) {
   const [photoPlan, setPhotoPlan] = React.useState(null); // แผนนำเข้ารูป (ก่อนกดเริ่ม)
   const [photoJob, setPhotoJob] = React.useState(null);   // ความคืบหน้า/ผลลัพธ์
   const [skipHasPhoto, setSkipHasPhoto] = React.useState(true);
+  const [syncMsg, setSyncMsg] = React.useState("");
   const EMPTY_FORM = { email:"", password:"", name:"", role:"student", studentCode:"", grade:"", parentOf:"", relation:"ผู้ปกครอง" };
   const [form, setForm] = React.useState(EMPTY_FORM);
   const [links, setLinks] = React.useState([]);        // parent_students ทั้งหมด
@@ -304,7 +305,10 @@ function AdminUsers({ toast }) {
       // เติมสำเนารูปเล็กสำหรับหน้าผู้ปกครอง (เฉพาะคนที่ยังไม่มี — ทำเบื้องหลัง)
       try {
         const ids = (rows || []).filter(r => r.role === "student" && r.photo_updated_at).map(r => r.id);
-        window.PfPhotos.syncThumbCopies(ids).then(n => { if (n) toast(`เตรียมรูปสำหรับหน้าผู้ปกครองแล้ว ${n} คน`); }).catch(() => {});
+        window.PfPhotos.syncThumbCopies(ids).then(r => {
+          if (!r || !r.total || (!r.added && !r.failed && !r.error)) return;
+          setSyncMsg(`รูปสำหรับหน้าผู้ปกครอง: เพิ่มใหม่ ${r.added} • มีอยู่แล้ว ${r.existing}` + (r.failed || r.error ? ` • ไม่สำเร็จ ${r.failed} — ${r.error}` : ""));
+        }).catch(e => setSyncMsg("รูปสำหรับหน้าผู้ปกครอง: ผิดพลาด — " + (e.message || e)));
       } catch (e) {}
       try { setLinks((await window.PfParents?.listAll?.()) || []); }
       catch (e) { setLinks([]); /* ยังไม่ได้รัน migration ผู้ปกครอง */ }
@@ -605,6 +609,8 @@ function AdminUsers({ toast }) {
         </div>
       </div>
 
+      {syncMsg && <div className="card small" style={{padding:"10px 14px", marginBottom:12, background: /ไม่สำเร็จ|ผิดพลาด/.test(syncMsg) ? "#fef2f2" : "#f0fdf4"}}>
+        {syncMsg} <a href="#" onClick={e=>{e.preventDefault(); setSyncMsg("");}} style={{marginLeft:8}}>ปิด</a></div>}
       <div className="card" style={{padding:0, overflow:"hidden"}}>
         <table className="table">
           <thead><tr><th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อีเมล</th><th>ชั้น/สังกัด</th>{signIns && <th>เข้าระบบล่าสุด</th>}<th>บทบาท</th><th className="text-right">การจัดการ</th></tr></thead>

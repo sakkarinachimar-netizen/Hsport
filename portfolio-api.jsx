@@ -569,23 +569,29 @@ const PfPhotos = {
       const jpg = new Blob([blob], { type: 'image/jpeg' });   // ไฟล์ที่ดาวน์โหลดจาก storage อาจไม่มีชนิดไฟล์
       const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(jpg); });
       const { error } = await _pf().from('student_photo_thumbs').upsert({ student_id: userId, data, updated_at: new Date().toISOString() });
-      if (error) { console.warn('thumb copy failed', userId, error.message); return false; }
+      if (error) { console.warn('thumb copy failed', userId, error.message); this._lastErr = 'บันทึก: ' + error.message; return false; }
       return true;
-    } catch (e) { console.warn('thumb copy failed', userId, e); return false; }
+    } catch (e) { console.warn('thumb copy failed', userId, e); this._lastErr = 'แปลงรูป: ' + (e.message || e); return false; }
   },
   // แอดมิน: เติมสำเนารูปเล็กให้คนที่อัปโหลดรูปไว้ก่อนหน้า → คืนจำนวนที่เติม
   async syncThumbCopies(userIds) {
-    if (!_pf() || !userIds.length) return 0;
+    const res = { total: userIds.length, existing: 0, added: 0, failed: 0, error: null };
+    if (!_pf() || !userIds.length) return res;
     const { data, error } = await _pf().from('student_photo_thumbs').select('student_id');
-    if (error) return 0;
+    if (error) { res.error = 'อ่านตาราง: ' + error.message; return res; }
     const have = new Set((data || []).map(r => r.student_id));
-    let n = 0;
+    res.existing = userIds.filter(id => have.has(id)).length;
+    this._lastErr = null;
     for (const id of userIds.filter(id => !have.has(id))) {
       const dl = await _pf().storage.from(PF_PHOTO_BUCKET).download(`${id}/thumb.jpg`);
-      if (dl.error || !dl.data) { console.warn('thumb download failed', id, dl.error && dl.error.message); continue; }
-      if (await this._saveThumbCopy(id, dl.data)) n++;
+      if (dl.error || !dl.data) {
+        res.failed++; res.error = res.error || ('ดาวน์โหลด: ' + ((dl.error && (dl.error.message || dl.error.statusCode)) || 'ไม่มีไฟล์'));
+        continue;
+      }
+      if (await this._saveThumbCopy(id, dl.data)) res.added++;
+      else { res.failed++; res.error = res.error || this._lastErr; }
     }
-    return n;
+    return res;
   },
   async remove(userId) {
     if (!_pf()) return;
