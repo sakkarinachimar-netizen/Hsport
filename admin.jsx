@@ -301,6 +301,11 @@ function AdminUsers({ toast }) {
       const rows = await window.PfUsers.list();
       setUsers(norm(rows || [], true));
       try { setSignIns(await window.PfUsers.lastSignIns()); } catch (e) { setSignIns(null); }
+      // เติมสำเนารูปเล็กสำหรับหน้าผู้ปกครอง (เฉพาะคนที่ยังไม่มี — ทำเบื้องหลัง)
+      try {
+        const ids = (rows || []).filter(r => r.role === "student" && r.photo_updated_at).map(r => r.id);
+        window.PfPhotos.syncThumbCopies(ids).then(n => { if (n) console.log("synced parent-link photo copies:", n); }).catch(() => {});
+      } catch (e) {}
       try { setLinks((await window.PfParents?.listAll?.()) || []); }
       catch (e) { setLinks([]); /* ยังไม่ได้รัน migration ผู้ปกครอง */ }
     } catch (e) { toast("โหลดรายชื่อผู้ใช้ไม่สำเร็จ: " + (e.message||e)); }

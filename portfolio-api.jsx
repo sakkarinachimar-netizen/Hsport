@@ -560,11 +560,34 @@ const PfPhotos = {
     const ts = new Date().toISOString();
     const { error } = await _pf().from('users').update({ photo_updated_at: ts }).eq('id', userId);
     if (error) throw error;
+    await this._saveThumbCopy(userId, thumb);
     return { ts, bytes: thumb.size + full.size };
+  },
+  // สำเนารูปเล็กในฐานข้อมูล (ใช้ในหน้าประเมินของผู้ปกครองแบบไม่ล็อกอิน)
+  async _saveThumbCopy(userId, blob) {
+    try {
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+      await _pf().from('student_photo_thumbs').upsert({ student_id: userId, data, updated_at: new Date().toISOString() });
+    } catch (e) { /* ยังไม่ได้รัน migration 20261217 */ }
+  },
+  // แอดมิน: เติมสำเนารูปเล็กให้คนที่อัปโหลดรูปไว้ก่อนหน้า → คืนจำนวนที่เติม
+  async syncThumbCopies(userIds) {
+    if (!_pf() || !userIds.length) return 0;
+    const { data, error } = await _pf().from('student_photo_thumbs').select('student_id');
+    if (error) return 0;
+    const have = new Set((data || []).map(r => r.student_id));
+    let n = 0;
+    for (const id of userIds.filter(id => !have.has(id))) {
+      const dl = await _pf().storage.from(PF_PHOTO_BUCKET).download(`${id}/thumb.jpg`);
+      if (dl.error || !dl.data) continue;
+      await this._saveThumbCopy(id, dl.data); n++;
+    }
+    return n;
   },
   async remove(userId) {
     if (!_pf()) return;
     await _pf().storage.from(PF_PHOTO_BUCKET).remove([`${userId}/thumb.jpg`, `${userId}/full.jpg`]);
+    try { await _pf().from('student_photo_thumbs').delete().eq('student_id', userId); } catch (e) {}
     const { error } = await _pf().from('users').update({ photo_updated_at: null }).eq('id', userId);
     if (error) throw error;
   },

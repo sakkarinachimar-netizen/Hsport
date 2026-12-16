@@ -459,7 +459,9 @@ function ParentLinkPage() {
 
   const head = (
     <div className="row gap-4" style={{alignItems:"center", marginBottom:14}}>
-      <BrandMark size={48}/>
+      {info.photo
+        ? <img src={info.photo} alt="" style={{width:72, height:72, borderRadius:"50%", objectFit:"cover", flexShrink:0, border:"3px solid #fff", boxShadow:"0 2px 8px rgba(0,0,0,.12)"}}/>
+        : <BrandMark size={48}/>}
       <div>
         <div style={{fontSize:20, fontWeight:700}}>{info.name}</div>
         <div className="muted small">{info.grade ? "ชั้น " + info.grade + " • " : ""}ภาคเรียนที่ {info.term}</div>
