@@ -566,9 +566,12 @@ const PfPhotos = {
   // สำเนารูปเล็กในฐานข้อมูล (ใช้ในหน้าประเมินของผู้ปกครองแบบไม่ล็อกอิน)
   async _saveThumbCopy(userId, blob) {
     try {
-      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
-      await _pf().from('student_photo_thumbs').upsert({ student_id: userId, data, updated_at: new Date().toISOString() });
-    } catch (e) { /* ยังไม่ได้รัน migration 20261217 */ }
+      const jpg = new Blob([blob], { type: 'image/jpeg' });   // ไฟล์ที่ดาวน์โหลดจาก storage อาจไม่มีชนิดไฟล์
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(jpg); });
+      const { error } = await _pf().from('student_photo_thumbs').upsert({ student_id: userId, data, updated_at: new Date().toISOString() });
+      if (error) { console.warn('thumb copy failed', userId, error.message); return false; }
+      return true;
+    } catch (e) { console.warn('thumb copy failed', userId, e); return false; }
   },
   // แอดมิน: เติมสำเนารูปเล็กให้คนที่อัปโหลดรูปไว้ก่อนหน้า → คืนจำนวนที่เติม
   async syncThumbCopies(userIds) {
@@ -579,8 +582,8 @@ const PfPhotos = {
     let n = 0;
     for (const id of userIds.filter(id => !have.has(id))) {
       const dl = await _pf().storage.from(PF_PHOTO_BUCKET).download(`${id}/thumb.jpg`);
-      if (dl.error || !dl.data) continue;
-      await this._saveThumbCopy(id, dl.data); n++;
+      if (dl.error || !dl.data) { console.warn('thumb download failed', id, dl.error && dl.error.message); continue; }
+      if (await this._saveThumbCopy(id, dl.data)) n++;
     }
     return n;
   },
